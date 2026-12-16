@@ -3,10 +3,14 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import requests
 import json
 import time
+import io
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import mplfinance as mpf
 
 st.set_page_config(page_title="Multi-Timeframe Pro Screener", layout="wide")
 st.title("📊 Multi-Asset & Multi-Timeframe Pro Screener")
@@ -99,39 +103,53 @@ def build_csm_figure(df_ac):
     return fig_csm
 
 def build_csm_discord_snapshot(df_mat, df_ac, tf_label):
-    fig = make_subplots(rows=1, cols=2, column_widths=[0.36, 0.64], specs=[[{"type": "table"}, {"type": "xy"}]], horizontal_spacing=0.04)
-    cell_colors = list()
-    for col in ["M15", "H1", "H4", "D1"]:
-        col_bg = ["#0d7a5f" if v >= 60 else ("#8c9e2a" if v >= 52 else ("#c28e1d" if v >= 45 else "#b81d38")) for v in df_mat[col]]
-        cell_colors.append(col_bg)
-    fig.add_trace(go.Table(
-        header=dict(values=["<b>Currency</b>", "<b>M15</b>", "<b>H1</b>", "<b>H4</b>", "<b>D1</b>"], fill_color="#1e222d", font=dict(color="white", size=12), align="center", height=28),
-        cells=dict(
-            values=[df_mat.index.tolist()] + [[f"{v:.2f}" for v in df_mat[col]] for col in ["M15", "H1", "H4", "D1"]],
-            fill_color=[["#1e222d"] * len(df_mat)] + cell_colors,
-            font=dict(color="white", size=12), align="center", height=28
-        )
-    ), row=1, col=1)
+    fig, (ax_tbl, ax_line) = plt.subplots(1, 2, figsize=(12, 4.2), gridspec_kw={'width_ratios': [1, 1.8]}, facecolor='#131722')
+    fig.suptitle(f"Currency Strength Meter (M15 · H1 · H4 · D1) | Curve: {tf_label}", color='white', fontsize=13, fontweight='bold')
 
-    last_ts, first_ts = df_ac.index[-1], df_ac.index[0]
-    span = last_ts - first_ts
+    ax_tbl.axis('off')
+    cell_text = [[idx] + [f"{df_mat.loc[idx, c]:.2f}" for c in ["M15", "H1", "H4", "D1"]] for idx in df_mat.index]
+    cell_colors = list()
+    for idx in df_mat.index:
+        row_c = ['#1e222d']
+        for c in ["M15", "H1", "H4", "D1"]:
+            v = df_mat.loc[idx, c]
+            row_c.append('#0d7a5f' if v >= 60 else ('#8c9e2a' if v >= 52 else ('#c28e1d' if v >= 45 else '#b81d38')))
+        cell_colors.append(row_c)
+
+    tbl = ax_tbl.table(cellText=cell_text, colLabels=["Currency", "M15", "H1", "H4", "D1"], cellColours=cell_colors, colColours=['#1e222d']*5, loc='center', cellLoc='center')
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(10)
+    tbl.scale(1, 1.45)
+    for (r, c), cell in tbl.get_celld().items():
+        cell.set_edgecolor('#2a2e39')
+        cell.get_text().set_color('white')
+        if r == 0 or c == 0:
+            cell.get_text().set_weight('bold')
+
+    ax_line.set_facecolor('#131722')
+    x_vals = np.arange(len(df_ac))
     sorted_c = sorted({c: float(df_ac[c].iloc[-1]) for c in CURRENCIES if c in df_ac.columns}.items(), key=lambda x: x[1], reverse=True)
     prev_y = 999.0
     for c, val in sorted_c:
-        adj_y = min(val, prev_y - 2.6)
-        prev_y = adj_y
         clr = CURRENCY_COLORS.get(c, "#FFFFFF")
-        fig.add_trace(go.Scatter(x=df_ac.index, y=df_ac[c], mode="lines", line=dict(color=clr, width=2.2)), row=1, col=2)
-        fig.add_annotation(x=last_ts + span * 0.015, y=adj_y, text=f"<b>{c} {val:.2f}</b>", showarrow=False, xanchor="left", font=dict(color=clr, size=11), xref="x", yref="y")
+        ax_line.plot(x_vals, df_ac[c].values, color=clr, linewidth=2)
+        adj_y = min(val, prev_y - 2.3)
+        prev_y = adj_y
+        ax_line.text(len(df_ac) - 0.5, adj_y, f" {c} {val:.2f}", color=clr, fontsize=9.5, fontweight='bold', va='center')
 
-    fig.update_layout(
-        title=f"⚡ Currency Strength Meter (M15 · H1 · H4 · D1) | Curve: {tf_label}",
-        width=1100, height=340, showlegend=False, plot_bgcolor="#131722", paper_bgcolor="#131722",
-        font=dict(color="#D1D4DC"), margin=dict(l=15, r=85, t=45, b=20),
-        xaxis=dict(range=[first_ts, last_ts + span * 0.17], showgrid=True, gridcolor="rgba(255,255,255,0.08)"),
-        yaxis=dict(range=[20, 80], showgrid=True, gridcolor="rgba(255,255,255,0.08)")
-    )
-    return fig.to_image(format="png", scale=2)
+    ax_line.set_xlim(0, len(df_ac) + 7)
+    ax_line.set_ylim(20, 80)
+    ax_line.grid(True, color='#2a2e39', linestyle='--', linewidth=0.6)
+    ax_line.tick_params(colors='#d1d4dc', labelsize=8)
+    for spine in ax_line.spines.values():
+        spine.set_color('#2a2e39')
+
+    plt.tight_layout()
+    buf = io.BytesIO()
+    plt.savefig(buf, format='png', dpi=160, facecolor='#131722')
+    plt.close(fig)
+    buf.seek(0)
+    return buf.getvalue()
 
 csm_h1, csm_h2, csm_h3 = st.columns([3, 1, 1])
 with csm_h1:
@@ -323,23 +341,50 @@ def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas):
     fig.update_layout(title=f"{clean_name} · {chart_tf} (Last: {last_p})", height=400, xaxis_rangeslider_visible=False, xaxis=dict(type="category", nticks=8, showgrid=True, gridcolor="rgba(255,255,255,0.06)"), yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"), plot_bgcolor="#131722", paper_bgcolor="#131722", font=dict(color="#D1D4DC"), margin=dict(l=10, r=55, t=40, b=20), hovermode="x unified")
     return fig
 
+def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show):
+    df_p = df_c.tail(80).copy()
+    clean_name = sym.replace("=X", "").replace("=F", "")
+    add_plots = list()
+    ma_defs = {
+        "EMA 18": (df_c['Close'].ewm(span=18, adjust=False).mean(), "#2962FF"),
+        "EMA 50": (df_c['Close'].ewm(span=50, adjust=False).mean(), "#FF9800"),
+        "SMA 50": (df_c['Close'].rolling(50).mean(), "#E040FB"),
+        "SMA 200": (df_c['Close'].rolling(200).mean(), "#FFFFFF"),
+    }
+    for m in mas_to_show:
+        if m in ma_defs:
+            ser, clr = ma_defs[m]
+            aligned = ser.reindex(df_p.index)
+            if aligned.notna().sum() > 2:
+                add_plots.append(mpf.make_addplot(aligned, color=clr, width=1.2))
+
+    mc = mpf.make_marketcolors(up='#089981', down='#F23645', edge='inherit', wick='inherit', volume='in')
+    s = mpf.make_mpf_style(base_mpf_style='nightclouds', marketcolors=mc, facecolor='#131722', figcolor='#131722', gridcolor='#2a2e39')
+
+    buf = io.BytesIO()
+    kwargs = dict(type='candle', style=s, title=f"{clean_name} · {tf_label} (Last: {last_p})", ylabel='', figsize=(9, 4.5), tight_layout=True, savefig=dict(fname=buf, dpi=150, facecolor='#131722'))
+    if add_plots:
+        kwargs['addplot'] = add_plots
+    mpf.plot(df_p, **kwargs)
+    plt.close('all')
+    buf.seek(0)
+    return buf.getvalue()
+
 def push_visual_report_to_discord(webhook_url, items_to_send, mas_to_show=None):
     if not webhook_url or not items_to_send:
         return
     if mas_to_show is None:
         mas_to_show = ["EMA 18", "EMA 50", "SMA 200"]
 
-    # 1. Send Currency Strength Meter Snapshot Image FIRST
     try:
         if not df_csm.empty and not df_ac.empty:
             csm_png = build_csm_discord_snapshot(df_csm, df_ac, sel_csm_tf)
             header_payload = {"content": f"📊 **Currency Strength Meter ({sel_csm_tf})** · Screener Found **{len(items_to_send)}** Matches:"}
             requests.post(webhook_url, data={"payload_json": json.dumps(header_payload)}, files={"file": ("csm_meter.png", csm_png, "image/png")})
             time.sleep(0.6)
-    except Exception:
-        pass
+    except Exception as e:
+        st.error(f"CSM Image Error: {e}")
 
-    # 2. For EACH product, send Product Name + BOTH 15m Chart and 1h Chart
     tickers_batch = [x['Ticker'] for x in items_to_send[:15]]
     raw_15m, _ = fetch_tf_data(tickers_batch, "15m")
     raw_1h, _ = fetch_tf_data(tickers_batch, "1h")
@@ -352,13 +397,11 @@ def push_visual_report_to_discord(webhook_url, items_to_send, mas_to_show=None):
         files_to_attach = {}
         try:
             if not df_15.empty:
-                fig_15 = build_candle_fig(sym, df_15, "15m", item['Last Price'], mas_to_show)
-                fig_15.update_layout(width=900, height=430)
-                files_to_attach["file1"] = (f"{clean_name}_15m.png", fig_15.to_image(format="png", scale=2), "image/png")
+                png_15 = render_mpf_candle_png(sym, df_15, "15m", item['Last Price'], mas_to_show)
+                files_to_attach["file1"] = (f"{clean_name}_15m.png", png_15, "image/png")
             if not df_1h.empty:
-                fig_1h = build_candle_fig(sym, df_1h, "1h", item['Last Price'], mas_to_show)
-                fig_1h.update_layout(width=900, height=430)
-                files_to_attach["file2"] = (f"{clean_name}_1h.png", fig_1h.to_image(format="png", scale=2), "image/png")
+                png_1h = render_mpf_candle_png(sym, df_1h, "1h", item['Last Price'], mas_to_show)
+                files_to_attach["file2"] = (f"{clean_name}_1h.png", png_1h, "image/png")
 
             msg_payload = {"content": f"🎯 **{clean_name}** (`{sym}`) | Last Price: `{item['Last Price']}` · Attached: `15m` & `1h` Charts"}
             if files_to_attach:
@@ -366,8 +409,8 @@ def push_visual_report_to_discord(webhook_url, items_to_send, mas_to_show=None):
             else:
                 requests.post(webhook_url, json=msg_payload)
             time.sleep(0.7)
-        except Exception:
-            requests.post(webhook_url, json={"content": f"🎯 **{clean_name}** | Last Price: `{item['Last Price']}`"})
+        except Exception as e:
+            st.error(f"Chart Error ({clean_name}): {e}")
 
 def execute_scan_and_alert(is_auto=False):
     if not st.session_state.mtf_rules:
@@ -450,27 +493,3 @@ if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].emp
     disp_tickers = matched_tickers[:max_charts]
     raw_charts, n4h_charts = get_cached_charts(tuple(disp_tickers), chart_tf)
 
-    for i in range(0, len(disp_tickers), cols_per_row):
-        row_cols = st.columns(cols_per_row)
-        for j in range(cols_per_row):
-            if i + j >= len(disp_tickers):
-                break
-            sym = disp_tickers[i + j]
-            last_p = res_df[res_df['Ticker'] == sym].iloc[0]['Last Price']
-            df_c = extract_sym_df(raw_charts, sym, n4h_charts)
-            with row_cols[j]:
-                if not df_c.empty:
-                    fig = build_candle_fig(sym, df_c, chart_tf, last_p, show_mas)
-                    st.plotly_chart(fig, use_container_width=True, key=f"c_{sym}_{chart_tf}")
-elif run_manual or auto_scan_5m:
-    st.warning(f"No assets matched all rules at {time.strftime('%H:%M:%S')}.")
-
-if auto_scan_5m:
-    st.info("⏳ Auto-Scan is ACTIVE. Next automatic scan & Discord image push in 5 minutes...")
-    time.sleep(300)
-    get_live_csm_data.clear()
-    st.rerun()
-elif auto_refresh:
-    time.sleep(60)
-    get_live_csm_data.clear()
-    st.rerun()
