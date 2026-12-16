@@ -161,123 +161,129 @@ with col_chart:
         st.plotly_chart(build_csm_figure(df_ac), use_container_width=True)
 
 st.markdown("---")
-@st.cache_data(ttl=30)
-def get_live_csm_data():
-    try:
-        df_15m = yf.download(STRENGTH_PAIRS, period="5d", interval="15m", group_by="ticker", threads=True, progress=False)
-        df_1h = yf.download(STRENGTH_PAIRS, period="2mo", interval="1h", group_by="ticker", threads=True, progress=False)
-        tf_scores = {c: {"M15": list(), "H1": list(), "H4": list(), "D1": list()} for c in CURRENCIES}
-        hist_curves = {tf: {c: list() for c in CURRENCIES} for tf in ["M15", "H1", "H4", "D1"]}
+def compute_ind(df, ind, period):
+    c, h, l = df['Close'], df['High'], df['Low']
+    if ind == "Price (Close)":
+        return c
+    if ind == "EMA":
+        return c.ewm(span=period, adjust=False).mean()
+    if ind == "SMA":
+        return c.rolling(window=period).mean()
+    if ind == "RSI":
+        return calc_rsi_series(c, period)
+    if ind == "MACD Line":
+        return c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
+    if ind == "MACD Signal":
+        return (c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()).ewm(span=9, adjust=False).mean()
+    if ind == "MACD Hist":
+        m = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
+        return m - m.ewm(span=9, adjust=False).mean()
+    if ind == "BB Upper":
+        return c.rolling(period).mean() + 2.0 * c.rolling(period).std()
+    if ind == "BB Lower":
+        return c.rolling(period).mean() - 2.0 * c.rolling(period).std()
+    if ind == "ADX":
+        pdm = np.where(h.diff().clip(lower=0) > (-l.diff()).clip(lower=0), h.diff().clip(lower=0), 0.0)
+        mdm = np.where((-l.diff()).clip(lower=0) > h.diff().clip(lower=0), (-l.diff()).clip(lower=0), 0.0)
+        tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
+        atr = tr.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+        pdi = 100 * (pd.Series(pdm, index=df.index).ewm(alpha=1/period, min_periods=period, adjust=False).mean() / atr)
+        mdi = 100 * (pd.Series(mdm, index=df.index).ewm(alpha=1/period, min_periods=period, adjust=False).mean() / atr)
+        return ((abs(pdi - mdi) / (pdi + mdi)) * 100).ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+    return c
 
-        for pair in STRENGTH_PAIRS:
-            base, quote = pair[:3], pair[3:6]
-            if pair in df_15m.columns.get_level_values(0):
-                c15 = df_15m[pair]['Close'].dropna()
-                if len(c15) > 30:
-                    r15 = calc_rsi_series(c15, 14).dropna()
-                    if len(r15) >= 40:
-                        v = float(r15.iloc[-1])
-                        tf_scores[base]["M15"].append(v)
-                        tf_scores[quote]["M15"].append(100.0 - v)
-                        hist_curves["M15"][base].append(r15.iloc[-48:])
-                        hist_curves["M15"][quote].append(100.0 - r15.iloc[-48:])
+def check_rule(df, r):
+    sl = compute_ind(df, r["left_ind"], r["left_period"]).dropna()
+    if len(sl) < 3:
+        return False, None
+    cl, pl = float(sl.iloc[-1]), float(sl.iloc[-2])
+    if r["op"] == "Price Support On (Bounce / Touch)":
+        sma = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
+        if len(sma) < 3:
+            return False, None
+        mv, cc, clo = float(sma.iloc[-1]), float(df['Close'].iloc[-1]), float(df['Low'].iloc[-1])
+        ok = (clo <= mv * 1.0015 and cc >= mv) or (0.0 <= (cc - mv) / mv * 100 <= 0.35)
+        return ok, round(mv, 5)
+    if r["right_mode"] == "Fixed Value":
+        t = float(r["fixed_val"])
+        ops = {">": cl > t, "<": cl < t, "Crosses Above": pl <= t and cl > t, "Crosses Below": pl >= t and cl < t}
+        return ops.get(r["op"], False), round(cl, 4)
+    sr = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
+    if len(sr) < 3:
+        return False, None
+    cr, pr = float(sr.iloc[-1]), float(sr.iloc[-2])
+    ops = {">": cl > cr, "<": cl < cr, "Crosses Above": pl <= pr and cl > cr, "Crosses Below": pl >= pr and cl < cr}
+    return ops.get(r["op"], False), f"{round(cl, 5)} vs {round(cr, 5)}"
 
-            if pair in df_1h.columns.get_level_values(0):
-                c1h = df_1h[pair]['Close'].dropna()
-                for tf_name, ser, bars in [("H1", c1h, 48), ("H4", c1h.resample("4h").last().dropna(), 40), ("D1", c1h.resample("1D").last().dropna(), 30)]:
-                    if len(ser) > 16:
-                        r = calc_rsi_series(ser, 14).dropna()
-                        if len(r) >= 20:
-                            v = float(r.iloc[-1])
-                            tf_scores[base][tf_name].append(v)
-                            tf_scores[quote][tf_name].append(100.0 - v)
-                            hist_curves[tf_name][base].append(r.iloc[-bars:])
-                            hist_curves[tf_name][quote].append(100.0 - r.iloc[-bars:])
+st.subheader("🎛️ Multi-Timeframe Custom Indicator Screener (AND Logic)")
+active_view = st.radio("Active Market View:", ["💱 Forex Pairs Screener", "🪙 Commodities & Metals", "🇺🇸 US Stocks Screener"], horizontal=True)
 
-        rows = [{"Currency": c, **{tf: round(np.mean(tf_scores[c][tf]), 2) if tf_scores[c][tf] else 50.0 for tf in ["M15", "H1", "H4", "D1"]}} for c in CURRENCIES]
-        curve_dfs = {tf: pd.DataFrame({c: pd.concat(hist_curves[tf][c], axis=1).mean(axis=1).round(2) for c in CURRENCIES if hist_curves[tf][c]}).dropna() for tf in ["M15", "H1", "H4", "D1"]}
-        return pd.DataFrame(rows).set_index("Currency"), curve_dfs
-    except Exception:
-        return pd.DataFrame(), {}
+cm1, cm2 = st.columns(2)
+with cm1:
+    if active_view == "🇺🇸 US Stocks Screener":
+        all_us = get_all_us_stocks()
+        us_limit = st.selectbox("US Stocks Scan Limit", [100, 300, 500, 1000], index=0)
+    else:
+        us_limit = 0
+        st.text_input("Selected Asset Pool", value=active_view, disabled=True)
+with cm2:
+    custom_tickers = st.text_input("Extra Custom Tickers (comma-separated)", placeholder="e.g., BTC-USD, XAUUSD=X, NVDA")
 
-def build_csm_figure(df_ac):
-    fig_csm = go.Figure()
-    last_ts, first_ts = df_ac.index[-1], df_ac.index[0]
-    span = last_ts - first_ts
-    sorted_c = sorted({c: float(df_ac[c].iloc[-1]) for c in CURRENCIES if c in df_ac.columns}.items(), key=lambda x: x[1], reverse=True)
-    prev_y = 999.0
-    for c, val in sorted_c:
-        adj_y = min(val, prev_y - 2.6)
-        prev_y = adj_y
-        clr = CURRENCY_COLORS.get(c, "#FFFFFF")
-        fig_csm.add_trace(go.Scatter(x=df_ac.index, y=df_ac[c], mode="lines", name=f"{c} {val:.2f}", line=dict(color=clr, width=2.2)))
-        fig_csm.add_annotation(x=last_ts + span * 0.015, y=adj_y, text=f"<b>{c} {val:.2f}</b>", showarrow=False, xanchor="left", font=dict(color=clr, size=12))
-    fig_csm.update_layout(height=330, margin=dict(l=10, r=95, t=10, b=20), xaxis=dict(range=[first_ts, last_ts + span * 0.16], showgrid=True, gridcolor="rgba(255,255,255,0.08)"), yaxis=dict(range=[20, 80], showgrid=True, gridcolor="rgba(255,255,255,0.08)"), showlegend=False, plot_bgcolor="#131722", paper_bgcolor="#131722", font=dict(color="#D1D4DC"), hovermode="x unified")
-    return fig_csm
+if "mtf_rules" not in st.session_state:
+    st.session_state.mtf_rules = [
+        {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+        {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+        {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 50, "fixed_val": 0.0},
+        {"tf": "1h", "left_ind": "SMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    ]
 
-def build_csm_discord_snapshot(df_mat, df_ac, tf_label):
-    fig = make_subplots(rows=1, cols=2, column_widths=[0.36, 0.64], specs=[[{"type": "table"}, {"type": "xy"}]], horizontal_spacing=0.04)
-    cell_colors = list()
-    for col in ["M15", "H1", "H4", "D1"]:
-        col_bg = ["#0d7a5f" if v >= 60 else ("#8c9e2a" if v >= 52 else ("#c28e1d" if v >= 45 else "#b81d38")) for v in df_mat[col]]
-        cell_colors.append(col_bg)
-    fig.add_trace(go.Table(
-        header=dict(values=["<b>Currency</b>", "<b>M15</b>", "<b>H1</b>", "<b>H4</b>", "<b>D1</b>"], fill_color="#1e222d", font=dict(color="white", size=12), align="center", height=28),
-        cells=dict(
-            values=[df_mat.index.tolist()] + [[f"{v:.2f}" for v in df_mat[col]] for col in ["M15", "H1", "H4", "D1"]],
-            fill_color=[["#1e222d"] * len(df_mat)] + cell_colors,
-            font=dict(color="white", size=12), align="center", height=28
-        )
-    ), row=1, col=1)
+b1, b2, _ = st.columns([1.2, 1.2, 4])
+if b1.button("➕ Add Condition Rule"):
+    st.session_state.mtf_rules.append({"tf": "1h", "left_ind": "RSI", "left_period": 14, "op": "<", "right_mode": "Fixed Value", "right_ind": "SMA", "right_period": 50, "fixed_val": 30.0})
+if b2.button("🗑️ Clear All Rules"):
+    st.session_state.mtf_rules = list()
 
-    last_ts, first_ts = df_ac.index[-1], df_ac.index[0]
-    span = last_ts - first_ts
-    sorted_c = sorted({c: float(df_ac[c].iloc[-1]) for c in CURRENCIES if c in df_ac.columns}.items(), key=lambda x: x[1], reverse=True)
-    prev_y = 999.0
-    for c, val in sorted_c:
-        adj_y = min(val, prev_y - 2.6)
-        prev_y = adj_y
-        clr = CURRENCY_COLORS.get(c, "#FFFFFF")
-        fig.add_trace(go.Scatter(x=df_ac.index, y=df_ac[c], mode="lines", line=dict(color=clr, width=2.2)), row=1, col=2)
-        fig.add_annotation(x=last_ts + span * 0.015, y=adj_y, text=f"<b>{c} {val:.2f}</b>", showarrow=False, xanchor="left", font=dict(color=clr, size=11), xref="x", yref="y")
+IND_OPTS = ["Price (Close)", "EMA", "SMA", "RSI", "MACD Line", "MACD Signal", "MACD Hist", "BB Upper", "BB Lower", "ADX"]
+TF_OPTS = ["15m", "1h", "4h", "1d", "1wk"]
+OP_OPTS = [">", "<", "Crosses Above", "Crosses Below", "Price Support On (Bounce / Touch)"]
 
-    fig.update_layout(
-        title=f"⚡ Currency Strength Meter (M15 · H1 · H4 · D1) | Curve: {tf_label}",
-        width=1100, height=340, showlegend=False, plot_bgcolor="#131722", paper_bgcolor="#131722",
-        font=dict(color="#D1D4DC"), margin=dict(l=15, r=85, t=45, b=20),
-        xaxis=dict(range=[first_ts, last_ts + span * 0.17], showgrid=True, gridcolor="rgba(255,255,255,0.08)"),
-        yaxis=dict(range=[20, 80], showgrid=True, gridcolor="rgba(255,255,255,0.08)")
-    )
-    return fig.to_image(format="png", scale=2)
+del_idx = list()
+for idx, r in enumerate(st.session_state.mtf_rules):
+    cols = st.columns([1.0, 1.4, 0.9, 1.8, 1.1, 1.4, 0.9, 0.5])
+    r["tf"] = cols[0].selectbox("Timeframe", TF_OPTS, index=TF_OPTS.index(r["tf"]), key=f"tf_{idx}")
+    r["left_ind"] = cols[1].selectbox("Indicator A", IND_OPTS, index=IND_OPTS.index(r["left_ind"]), key=f"li_{idx}")
+    r["left_period"] = cols[2].number_input("Period A", 1, 500, int(r["left_period"]), key=f"lp_{idx}")
+    r["op"] = cols[3].selectbox("Condition", OP_OPTS, index=OP_OPTIONS.index(r["op"]), key=f"op_{idx}")
+    if r["op"] == "Price Support On (Bounce / Touch)":
+        r["right_mode"] = "Indicator"
+        cols[4].text_input("Target", value="Support MA", disabled=True, key=f"rmd_{idx}")
+    else:
+        r["right_mode"] = cols[4].selectbox("Compare To", ["Indicator", "Fixed Value"], index=0 if r["right_mode"] == "Indicator" else 1, key=f"rm_{idx}")
+    if r["right_mode"] == "Indicator":
+        r["right_ind"] = cols[5].selectbox("Indicator B", IND_OPTS, index=IND_OPTS.index(r["right_ind"]), key=f"ri_{idx}")
+        r["right_period"] = cols[6].number_input("Period B", 1, 500, int(r["right_period"]), key=f"rp_{idx}")
+    else:
+        r["fixed_val"] = cols[5].number_input("Value", -10000.0, 100000.0, float(r["fixed_val"]), key=f"fv_{idx}")
+    if cols[7].button("❌", key=f"del_{idx}"):
+        del_idx.append(idx)
 
-csm_h1, csm_h2, csm_h3 = st.columns([3, 1, 1])
-with csm_h1:
-    st.subheader("⚡ Currency Strength Meter (M15 · H1 · H4 · D1)")
-with csm_h2:
-    auto_refresh = st.checkbox("🔴 Live Auto-Refresh (60s)", value=False)
-with csm_h3:
-    if st.button("🔄 Refresh Now"):
-        get_live_csm_data.clear()
+if del_idx:
+    for i in sorted(del_idx, reverse=True):
+        st.session_state.mtf_rules.pop(i)
+    st.rerun()
 
-df_csm, curve_dfs = get_live_csm_data()
-col_mat, col_chart = st.columns([1.05, 1.95])
-with col_mat:
-    st.markdown("**Strength Matrix (0 - 100)**")
-    if not df_csm.empty:
-        def style_csm(val):
-            bg = "#0d7a5f" if val >= 60 else ("#8c9e2a" if val >= 52 else ("#c28e1d" if val >= 45 else "#b81d38"))
-            return f"background-color: {bg}; color: white; font-weight: bold;"
-        st.dataframe(df_csm.style.map(style_csm).format("{:.2f}"), use_container_width=True, height=345)
+discord_webhook = st.text_input("🔔 Discord Webhook URL (Required for Auto-Alert)", type="password")
 
-with col_chart:
-    ch1, ch2 = st.columns([2, 1.5])
-    ch1.markdown("**Currency Relative Strength Curve (0 - 100)**")
-    sel_csm_tf = ch2.radio("Curve TF", ["M15", "H1", "H4", "D1"], index=1, horizontal=True, label_visibility="collapsed")
-    df_ac = curve_dfs.get(sel_csm_tf, pd.DataFrame())
-    if not df_ac.empty:
-        st.plotly_chart(build_csm_figure(df_ac), use_container_width=True)
+target_list = FOREX_LIST[:] if active_view == "💱 Forex Pairs Screener" else (COMMODITY_LIST[:] if active_view == "🪙 Commodities & Metals" else all_us[:us_limit])
+if custom_tickers.strip():
+    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
+target_list = list(dict.fromkeys(target_list))
 
-st.markdown("---")
+auto_col1, auto_col2 = st.columns([2, 2])
+with auto_col1:
+    auto_scan_5m = st.checkbox("⏱️ Auto-Scan & Push 15m+1h Charts to Discord every 5 mins", value=False)
+with auto_col2:
+    run_manual = st.button(f"🚀 Run Multi-Timeframe Scan ({len(target_list)} Assets)", type="primary")
 def fetch_tf_data(tickers, tf):
     p_map = {"15m": ("1mo", "15m", False), "30m": ("1mo", "30m", False), "1h": ("3mo", "1h", False), "4h": ("6mo", "1h", True), "1d": ("2y", "1d", False), "1wk": ("5y", "1wk", False)}
     p, iv, r4 = p_map.get(tf, ("3mo", "1h", False))
