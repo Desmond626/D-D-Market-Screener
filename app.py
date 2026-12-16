@@ -182,6 +182,7 @@ with col_chart:
         st.info("Loading Strength Chart...")
 
 st.markdown("---")
+
 # ==========================================
 # 3. Indicator Calculation Library
 # ==========================================
@@ -380,5 +381,3 @@ def extract_sym_df(raw_data, sym, total_syms, resample_4h=False):
     df_s = df_s.dropna(subset=['Close'])
     if resample_4h and not df_s.empty:
         df_s = df_s.resample("4h").agg({
-
-
