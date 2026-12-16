@@ -39,8 +39,8 @@ def get_all_us_stocks():
         res = requests.get(url, headers=headers, timeout=10)
         data = res.json()
         tickers = [
-            item['ticker'].replace('.', '-') 
-            for item in data.values() 
+            item['ticker'].replace('.', '-')
+            for item in data.values()
             if item['ticker'].isalpha() or '.' in item['ticker']
         ]
         return list(dict.fromkeys(tickers))
@@ -193,7 +193,6 @@ def evaluate_dataframe(sym, df):
         prev_price = float(close.iloc[-2])
         pct_change = ((curr_price - prev_price) / prev_price) * 100
 
-        # Pre-filter by Price, % Change & Volume
         if use_price_vol:
             if classify_symbol(sym) == "US Stock" and curr_price < min_price:
                 return None
@@ -204,13 +203,11 @@ def evaluate_dataframe(sym, df):
                 if avg_vol > 0 and volume.iloc[-1] < avg_vol * vol_mult:
                     return None
 
-        # Calculate RSI
         rsi_series = calc_rsi(close, rsi_period)
         curr_rsi = float(rsi_series.iloc[-1])
         if pd.isna(curr_rsi) or (use_rsi and not (rsi_min <= curr_rsi <= rsi_max)):
             return None
 
-        # Calculate Moving Averages
         if ma_type == "EMA":
             ma_s_series = close.ewm(span=ma_short, adjust=False).mean()
             ma_l_series = close.ewm(span=ma_long, adjust=False).mean()
@@ -233,7 +230,6 @@ def evaluate_dataframe(sym, df):
             elif ma_cond == "Price Breakout above Short MA" and not (prev_price <= prev_ma_s and curr_price > curr_ma_s):
                 return None
 
-        # Calculate MACD
         macd_line, _, macd_hist = calc_macd(close)
         curr_macd = float(macd_line.iloc[-1])
         curr_diff = float(macd_hist.iloc[-1])
@@ -248,3 +244,6 @@ def evaluate_dataframe(sym, df):
                 return None
             elif macd_cond == "MACD Bearish Crossover (MACD < Signal)" and not (prev_diff >= 0 and curr_diff < 0):
                 return None
+            elif macd_cond == "Bullish Crossover Above Zero Line" and not (prev_diff <= 0 and curr_diff > 0 and curr_macd > 0):
+                return None
+
