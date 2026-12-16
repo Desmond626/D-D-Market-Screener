@@ -2,19 +2,31 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
+import plotly.graph_objects as go
 import requests
 import time
 
 st.set_page_config(page_title="Multi-Timeframe Pro Screener", layout="wide")
 
 st.title("📊 Multi-Asset & Multi-Timeframe Pro Screener")
-st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Cross-Timeframe Indicator Rule Builder")
+st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Cross-Timeframe Screener · Interactive TradingView Charts")
 st.markdown("---")
 
 # ==========================================
 # 1. Asset Lists & SEC All US Stocks Loader
 # ==========================================
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
+
+CURRENCY_COLORS = {
+    "EUR": "#2962FF",  # Blue
+    "USD": "#F23645",  # Red
+    "GBP": "#00BCD4",  # Cyan
+    "JPY": "#E040FB",  # Magenta
+    "AUD": "#FF9800",  # Orange
+    "NZD": "#9C27B0",  # Purple
+    "CAD": "#4CAF50",  # Green
+    "CHF": "#81C784",  # Light Green
+}
 
 STRENGTH_PAIRS = [
     "EURUSD=X", "GBPUSD=X", "AUDUSD=X", "NZDUSD=X", "USDCAD=X", "USDCHF=X", "USDJPY=X",
@@ -55,7 +67,7 @@ def get_all_us_stocks():
         return ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK-B", "AVGO", "JPM"]
 
 # ==========================================
-# 2. Live Currency Strength Meter (M15, H1, H4, D1) + Line Chart
+# 2. Live Currency Strength Meter (M15, H1, H4, D1) + Direct Right-Side Labels
 # ==========================================
 def calc_rsi_series(close, period=14):
     delta = close.diff()
@@ -68,54 +80,57 @@ def calc_rsi_series(close, period=14):
 
 @st.cache_data(ttl=30)
 def get_live_csm_data():
-    """Compute realistic 0-100 Currency Strength (M15, H1, H4, D1) and H1 historical strength curves."""
+    """Compute 0-100 Currency Strength (M15, H1, H4, D1) and historical curves for ALL 4 timeframes."""
     try:
-        # Fetch 15m data (5 days) for M15 and H1 curves, and 1h data (1 month) for H4 and D1
         df_15m = yf.download(STRENGTH_PAIRS, period="5d", interval="15m", group_by="ticker", threads=True, progress=False)
-        df_1h = yf.download(STRENGTH_PAIRS, period="1mo", interval="1h", group_by="ticker", threads=True, progress=False)
+        df_1h = yf.download(STRENGTH_PAIRS, period="2mo", interval="1h", group_by="ticker", threads=True, progress=False)
 
         tf_scores = {c: {"M15": [], "H1": [], "H4": [], "D1": []} for c in CURRENCIES}
-        h1_history = {c: [] for c in CURRENCIES}
+        hist_curves = {tf: {c: [] for c in CURRENCIES} for tf in ["M15", "H1", "H4", "D1"]}
 
         for pair in STRENGTH_PAIRS:
             base, quote = pair[:3], pair[3:6]
-            # M15 & H1 from 15m bars
             if pair in df_15m.columns.get_level_values(0):
                 c15 = df_15m[pair]['Close'].dropna()
-                if len(c15) > 20:
-                    rsi_15 = calc_rsi_series(c15, 14)
-                    val_m15 = float(rsi_15.iloc[-1])
-                    if pd.notna(val_m15):
+                if len(c15) > 30:
+                    rsi_15 = calc_rsi_series(c15, 14).dropna()
+                    if len(rsi_15) >= 40:
+                        val_m15 = float(rsi_15.iloc[-1])
                         tf_scores[base]["M15"].append(val_m15)
                         tf_scores[quote]["M15"].append(100.0 - val_m15)
+                        hist_curves["M15"][base].append(rsi_15.iloc[-48:])
+                        hist_curves["M15"][quote].append(100.0 - rsi_15.iloc[-48:])
 
-                    # Resample 15m to 1h for H1 current & historical curve
-                    c1h_res = c15.resample("1h").last().dropna()
-                    if len(c1h_res) > 20:
-                        rsi_1h = calc_rsi_series(c1h_res, 14).dropna()
-                        if len(rsi_1h) >= 40:
-                            val_h1 = float(rsi_1h.iloc[-1])
-                            tf_scores[base]["H1"].append(val_h1)
-                            tf_scores[quote]["H1"].append(100.0 - val_h1)
-                            h1_history[base].append(rsi_1h.iloc[-48:])
-                            h1_history[quote].append(100.0 - rsi_1h.iloc[-48:])
-
-            # H4 & D1 from 1h bars resampled
             if pair in df_1h.columns.get_level_values(0):
                 c1h = df_1h[pair]['Close'].dropna()
-                if len(c1h) > 60:
-                    c4h = c1h.resample("4h").last().dropna()
-                    if len(c4h) > 16:
-                        val_h4 = float(calc_rsi_series(c4h, 14).iloc[-1])
-                        if pd.notna(val_h4):
-                            tf_scores[base]["H4"].append(val_h4)
-                            tf_scores[quote]["H4"].append(100.0 - val_h4)
-                    cd1 = c1h.resample("1D").last().dropna()
-                    if len(cd1) > 15:
-                        val_d1 = float(calc_rsi_series(cd1, 14).iloc[-1])
-                        if pd.notna(val_d1):
-                            tf_scores[base]["D1"].append(val_d1)
-                            tf_scores[quote]["D1"].append(100.0 - val_d1)
+                if len(c1h) > 30:
+                    rsi_1h = calc_rsi_series(c1h, 14).dropna()
+                    if len(rsi_1h) >= 40:
+                        val_h1 = float(rsi_1h.iloc[-1])
+                        tf_scores[base]["H1"].append(val_h1)
+                        tf_scores[quote]["H1"].append(100.0 - val_h1)
+                        hist_curves["H1"][base].append(rsi_1h.iloc[-48:])
+                        hist_curves["H1"][quote].append(100.0 - rsi_1h.iloc[-48:])
+
+                c4h = c1h.resample("4h").last().dropna()
+                if len(c4h) > 20:
+                    rsi_4h = calc_rsi_series(c4h, 14).dropna()
+                    if len(rsi_4h) >= 30:
+                        val_h4 = float(rsi_4h.iloc[-1])
+                        tf_scores[base]["H4"].append(val_h4)
+                        tf_scores[quote]["H4"].append(100.0 - val_h4)
+                        hist_curves["H4"][base].append(rsi_4h.iloc[-40:])
+                        hist_curves["H4"][quote].append(100.0 - rsi_4h.iloc[-40:])
+
+                cd1 = c1h.resample("1D").last().dropna()
+                if len(cd1) > 16:
+                    rsi_d1 = calc_rsi_series(cd1, 14).dropna()
+                    if len(rsi_d1) >= 20:
+                        val_d1 = float(rsi_d1.iloc[-1])
+                        tf_scores[base]["D1"].append(val_d1)
+                        tf_scores[quote]["D1"].append(100.0 - val_d1)
+                        hist_curves["D1"][base].append(rsi_d1.iloc[-30:])
+                        hist_curves["D1"][quote].append(100.0 - rsi_d1.iloc[-30:])
 
         rows = []
         for c in CURRENCIES:
@@ -128,19 +143,18 @@ def get_live_csm_data():
             })
         df_matrix = pd.DataFrame(rows).set_index("Currency")
 
-        # Build historical curve DataFrame
-        curve_dict = {}
-        for c in CURRENCIES:
-            if h1_history[c]:
-                combined = pd.concat(h1_history[c], axis=1).mean(axis=1)
-                curve_dict[c] = combined.round(2)
-        df_curves = pd.DataFrame(curve_dict).dropna()
+        curve_dfs = {}
+        for tf in ["M15", "H1", "H4", "D1"]:
+            c_dict = {}
+            for c in CURRENCIES:
+                if hist_curves[tf][c]:
+                    c_dict[c] = pd.concat(hist_curves[tf][c], axis=1).mean(axis=1).round(2)
+            curve_dfs[tf] = pd.DataFrame(c_dict).dropna()
 
-        return df_matrix, df_curves
+        return df_matrix, curve_dfs
     except Exception:
-        return pd.DataFrame(), pd.DataFrame()
+        return pd.DataFrame(), {}
 
-# Render Top CSM Section (Matching Image 2 Layout)
 csm_hdr1, csm_hdr2, csm_hdr3 = st.columns([3, 1, 1])
 with csm_hdr1:
     st.subheader("⚡ Currency Strength Meter (M15 · H1 · H4 · D1)")
@@ -150,9 +164,9 @@ with csm_hdr3:
     if st.button("🔄 Refresh Now"):
         get_live_csm_data.clear()
 
-df_csm, df_curves = get_live_csm_data()
+df_csm, curve_dfs = get_live_csm_data()
 
-col_mat, col_chart = st.columns([1.1, 1.9])
+col_mat, col_chart = st.columns([1.05, 1.95])
 with col_mat:
     st.markdown("**Strength Matrix (0 - 100)**")
     if not df_csm.empty:
@@ -169,20 +183,58 @@ with col_mat:
         st.dataframe(
             df_csm.style.map(style_csm_cells).format("{:.2f}"),
             use_container_width=True,
-            height=320
+            height=345
         )
     else:
         st.info("Loading Strength Matrix...")
 
 with col_chart:
-    st.markdown("**Currency Relative Strength Curve (0 - 100 | H1 Live Trend)**")
-    if not df_curves.empty:
-        st.line_chart(df_curves, height=320, use_container_width=True)
-    else:
-        st.info("Loading Strength Chart...")
+    ch_top1, ch_top2 = st.columns([2, 1.5])
+    with ch_top1:
+        st.markdown("**Currency Relative Strength Curve (0 - 100)**")
+    with ch_top2:
+        selected_csm_tf = st.radio("Curve Timeframe", ["M15", "H1", "H4", "D1"], index=1, horizontal=True, label_visibility="collapsed")
 
-st.markdown("---")
+    df_active_curve = curve_dfs.get(selected_csm_tf, pd.DataFrame())
+    if not df_active_curve.empty:
+        fig_csm = go.Figure()
+        last_ts = df_active_curve.index[-1]
+        first_ts = df_active_curve.index[0]
+        time_span = last_ts - first_ts
 
+        # Sort currencies by latest score descending to stack clean non-overlapping labels on right
+        latest_vals = {c: float(df_active_curve[c].iloc[-1]) for c in CURRENCIES if c in df_active_curve.columns}
+        sorted_currs = sorted(latest_vals.items(), key=lambda x: x[1], reverse=True)
+
+        # Space out Y positions slightly if two labels are too close
+        label_y_positions = {}
+        prev_y = 999.0
+        for c, val in sorted_currs:
+            adj_y = min(val, prev_y - 2.6)
+            label_y_positions[c] = adj_y
+            prev_y = adj_y
+
+        for c, val in sorted_currs:
+            color = CURRENCY_COLORS.get(c, "#FFFFFF")
+            fig_csm.add_trace(go.Scatter(
+                x=df_active_curve.index,
+                y=df_active_curve[c],
+                mode="lines",
+                name=f"{c} {val:.2f}",
+                line=dict(color=color, width=2.2)
+            ))
+            fig_csm.add_annotation(
+                x=last_ts + time_span * 0.015,
+                y=label_y_positions[c],
+                text=f"<b>{c} {val:.2f}</b>",
+                showarrow=False,
+                xanchor="left",
+                font=dict(color=color, size=12)
+            )
+
+        fig_csm.update_layout(
+            height=330,
+            margin=dict(l=10, r=95, t=10, b=20),
 # ==========================================
 # 3. Indicator Calculation Library
 # ==========================================
@@ -271,6 +323,7 @@ def check_single_rule(df, rule):
         elif rule["op"] == "Crosses Below":
             return (prev_l >= prev_r and curr_l < curr_r), f"{round(curr_l, 5)} x< {round(curr_r, 5)}"
     return False, None
+
 # ==========================================
 # 4. Multi-Timeframe Custom Rule Builder UI
 # ==========================================
@@ -352,20 +405,17 @@ discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional)", type="pas
 # ==========================================
 def fetch_tf_data(tickers, tf):
     if tf == "15m":
-        raw = yf.download(tickers, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False)
-        return raw, False
+        return yf.download(tickers, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False), False
+    elif tf == "30m":
+        return yf.download(tickers, period="1mo", interval="30m", group_by="ticker", threads=True, progress=False), False
     elif tf == "1h":
-        raw = yf.download(tickers, period="3mo", interval="1h", group_by="ticker", threads=True, progress=False)
-        return raw, False
+        return yf.download(tickers, period="3mo", interval="1h", group_by="ticker", threads=True, progress=False), False
     elif tf == "4h":
-        raw = yf.download(tickers, period="6mo", interval="1h", group_by="ticker", threads=True, progress=False)
-        return raw, True
+        return yf.download(tickers, period="6mo", interval="1h", group_by="ticker", threads=True, progress=False), True
     elif tf == "1d":
-        raw = yf.download(tickers, period="2y", interval="1d", group_by="ticker", threads=True, progress=False)
-        return raw, False
+        return yf.download(tickers, period="2y", interval="1d", group_by="ticker", threads=True, progress=False), False
     else:
-        raw = yf.download(tickers, period="5y", interval="1wk", group_by="ticker", threads=True, progress=False)
-        return raw, False
+        return yf.download(tickers, period="5y", interval="1wk", group_by="ticker", threads=True, progress=False), False
 
 def extract_sym_df(raw_data, sym, total_syms, resample_4h=False):
     if total_syms == 1:
@@ -374,98 +424,7 @@ def extract_sym_df(raw_data, sym, total_syms, resample_4h=False):
         if sym not in raw_data.columns.get_level_values(0):
             return pd.DataFrame()
         df_s = raw_data[sym].copy()
+    if isinstance(df_s.columns, pd.MultiIndex):
+        df_s.columns = df_s.columns.get_level_values(0)
     df_s = df_s.dropna(subset=['Close'])
     if resample_4h and not df_s.empty:
-        agg_dict = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
-        df_s = df_s.resample("4h").agg(agg_dict).dropna()
-    return df_s
-
-target_list = list()
-if active_view == "💱 Forex Pairs Screener":
-    target_list.extend(FOREX_LIST)
-elif active_view == "🪙 Commodities & Metals":
-    target_list.extend(COMMODITY_LIST)
-else:
-    target_list.extend(all_us_tickers[:us_limit])
-
-if custom_tickers.strip():
-    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
-target_list = list(dict.fromkeys(target_list))
-
-if st.button(f"🚀 Run Multi-Timeframe Scan ({len(target_list)} Assets)", type="primary"):
-    if not st.session_state.mtf_rules:
-        st.warning("Please add at least one condition rule above.")
-    else:
-        required_tfs = list(dict.fromkeys([r["tf"] for r in st.session_state.mtf_rules]))
-        tf_data_cache = {}
-        prog = st.progress(0)
-        status = st.empty()
-
-        for idx_tf, tf in enumerate(required_tfs):
-            status.text(f"Fetching {tf} market data for {len(target_list)} assets...")
-            raw, need_4h = fetch_tf_data(target_list, tf)
-            tf_data_cache[tf] = (raw, need_4h)
-            prog.progress((idx_tf + 1) / (len(required_tfs) + 1))
-
-        status.text("Evaluating cross-timeframe rules...")
-        matched_rows = list()
-        for sym in target_list:
-            all_passed = True
-            row_info = {"Ticker": sym}
-
-            for r_idx, rule in enumerate(st.session_state.mtf_rules):
-                tf = rule["tf"]
-                raw_d, need_4h = tf_data_cache[tf]
-                df_sym = extract_sym_df(raw_d, sym, len(target_list), need_4h)
-                if df_sym.empty:
-                    all_passed = False
-                    break
-
-                if "Last Price" not in row_info:
-                    row_info["Last Price"] = round(float(df_sym['Close'].iloc[-1]), 5)
-
-                passed, detail = check_single_rule(df_sym, rule)
-                if not passed:
-                    all_passed = False
-                    break
-                col_label = f"[{tf}] {rule['left_ind']}({rule['left_period']}) {rule['op']}"
-                row_info[col_label] = detail
-
-            if all_passed:
-                matched_rows.append(row_info)
-
-        prog.progress(1.0)
-        status.empty()
-        prog.empty()
-
-        if matched_rows:
-            st.session_state['mtf_results'] = pd.DataFrame(matched_rows)
-            st.success(f"🎉 Found {len(matched_rows)} assets matching ALL {len(st.session_state.mtf_rules)} cross-timeframe rules!")
-        else:
-            st.session_state['mtf_results'] = pd.DataFrame()
-            st.warning("No assets matched all cross-timeframe rules simultaneously.")
-
-if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].empty:
-    st.dataframe(st.session_state['mtf_results'], use_container_width=True)
-    col_a, col_b = st.columns(2)
-    with col_a:
-        csv_data = st.session_state['mtf_results'].to_csv(index=False).encode("utf-8")
-        st.download_button("📥 Download Results (CSV)", data=csv_data, file_name="mtf_screener_results.csv", mime="text/csv")
-    with col_b:
-        if st.button("📨 Send to Discord"):
-            if not discord_webhook:
-                st.warning("Please enter Discord Webhook URL above.")
-            else:
-                lines = [f"🚨 **Multi-Timeframe Screener Alert ({active_view})** - {len(st.session_state['mtf_results'])} matches:"]
-                for _, r in st.session_state['mtf_results'].head(25).iterrows():
-                    lines.append(f"• **{r['Ticker']}** | Price: `{r['Last Price']}`")
-                resp = requests.post(discord_webhook, json={"content": "\n".join(lines)})
-                if resp.status_code in (200, 204):
-                    st.success("✅ Sent to Discord!")
-                else:
-                    st.error(f"❌ Discord Error: {resp.status_code}")
-
-if auto_refresh:
-    time.sleep(60)
-    get_live_csm_data.clear()
-    st.rerun()
