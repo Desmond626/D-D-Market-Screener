@@ -169,7 +169,6 @@ if use_price_vol:
 st.sidebar.markdown("---")
 st.sidebar.header("🔔 3. Discord Alert (Optional)")
 discord_webhook = st.sidebar.text_input("Discord Webhook URL", type="password")
-
 # ==========================================
 # 4. Batch Calculation Engine
 # ==========================================
@@ -247,3 +246,140 @@ def evaluate_dataframe(sym, df):
             elif macd_cond == "Bullish Crossover Above Zero Line" and not (prev_diff <= 0 and curr_diff > 0 and curr_macd > 0):
                 return None
 
+        bb_upper, bb_mid, bb_lower = calc_bb(close, bb_period, bb_std)
+        bb_h = float(bb_upper.iloc[-1])
+        bb_m = float(bb_mid.iloc[-1])
+        bb_l = float(bb_lower.iloc[-1])
+
+        if use_bb:
+            if bb_cond == "Above Upper Band" and curr_price <= bb_h:
+                return None
+            elif bb_cond == "Below Lower Band" and curr_price >= bb_l:
+                return None
+            elif bb_cond == "Above Middle Band" and curr_price <= bb_m:
+                return None
+            elif bb_cond == "Below Middle Band" and curr_price >= bb_m:
+                return None
+
+        return {
+            "Category": classify_symbol(sym),
+            "Ticker": sym,
+            "Last Price": round(curr_price, 4),
+            "Change (%)": round(pct_change, 2),
+            f"RSI({rsi_period})": round(curr_rsi, 2),
+            f"{ma_type}{ma_short}": round(curr_ma_s, 4),
+            f"{ma_type}{ma_long}": round(curr_ma_l, 4),
+            "MACD Hist": round(curr_diff, 4),
+            "BB Status": "Above Upper" if curr_price > bb_h else ("Below Lower" if curr_price < bb_l else "Inside Bands")
+        }
+    except Exception:
+        return None
+
+def send_to_discord(webhook_url, df_results):
+    if not webhook_url:
+        st.warning("Please enter your Discord Webhook URL in the sidebar first.")
+        return
+    top_df = df_results.head(25)
+    lines = [f"🚨 **Market Screener Alert ({timeframe})** - {len(df_results)} matched (Showing top {len(top_df)}):"]
+    for _, r in top_df.iterrows():
+        lines.append(f"• `[{r['Category']}]` **{r['Ticker']}** | Price: `{r['Last Price']}` ({r['Change (%)']}%) | RSI: `{r[f'RSI({rsi_period})']}`")
+    res = requests.post(webhook_url, json={"content": "\n".join(lines)})
+    if res.status_code in (200, 204):
+        st.success("✅ Successfully sent results to Discord!")
+    else:
+        st.error(f"❌ Failed to send alert. Status code: {res.status_code}")
+
+# ==========================================
+# 5. Main Execution & Results Display
+# ==========================================
+target_symbols = list()
+if scan_forex:
+    target_symbols.extend(FOREX_LIST)
+if scan_commodity:
+    target_symbols.extend(COMMODITY_LIST)
+if scan_us_stocks:
+    target_symbols.extend(all_us_tickers[:us_stock_limit])
+if custom_symbols.strip():
+    target_symbols.extend([s.strip().upper() for s in custom_symbols.split(",") if s.strip()])
+
+target_symbols = list(dict.fromkeys(target_symbols))
+
+st.info(f"📋 Total Assets Selected: **{len(target_symbols)}** | Timeframe: **{timeframe}**")
+
+if st.button("🚀 Run Market Screener", type="primary"):
+    if not target_symbols:
+        st.warning("Please select at least one asset category in the sidebar.")
+    else:
+        results = list()
+        batch_size = 100
+        total_batches = (len(target_symbols) + batch_size - 1) // batch_size
+        period_map = {"1h": "1mo", "1d": "1y", "1wk": "2y"}
+        dl_period = period_map.get(timeframe, "1y")
+
+        progress_bar = st.progress(0)
+        status_text = st.empty()
+
+        for b_idx in range(total_batches):
+            batch_syms = target_symbols[b_idx * batch_size : (b_idx + 1) * batch_size]
+            status_text.text(f"Downloading & analyzing batch {b_idx + 1}/{total_batches} ({len(batch_syms)} tickers)...")
+
+            try:
+                data = yf.download(
+                    batch_syms,
+                    period=dl_period,
+                    interval=timeframe,
+                    group_by='ticker',
+                    threads=True,
+                    progress=False
+                )
+
+                for sym in batch_syms:
+                    if len(batch_syms) == 1:
+                        df_sym = data
+                    else:
+                        if sym not in data.columns.get_level_values(0):
+                            continue
+                        df_sym = data[sym]
+
+                    res = evaluate_dataframe(sym, df_sym)
+                    if res:
+                        results.append(res)
+            except Exception:
+                pass
+
+            progress_bar.progress((b_idx + 1) / total_batches)
+
+        status_text.empty()
+        progress_bar.empty()
+
+        if results:
+            res_df = pd.DataFrame(results)
+            st.success(f"🎉 Scan Complete! Found **{len(res_df)}** matching assets:")
+
+            tab_all, tab_fx, tab_com, tab_us = st.tabs([
+                f"All ({len(res_df)})",
+                f"Currency Pairs ({len(res_df[res_df['Category']=='Currency Pair'])})",
+                f"Commodities ({len(res_df[res_df['Category']=='Commodity'])})",
+                f"US Stocks ({len(res_df[res_df['Category']=='US Stock'])})"
+            ])
+            with tab_all:
+                st.dataframe(res_df, use_container_width=True)
+            with tab_fx:
+                st.dataframe(res_df[res_df['Category'] == 'Currency Pair'], use_container_width=True)
+            with tab_com:
+                st.dataframe(res_df[res_df['Category'] == 'Commodity'], use_container_width=True)
+            with tab_us:
+                st.dataframe(res_df[res_df['Category'] == 'US Stock'], use_container_width=True)
+
+            st.session_state['last_results'] = res_df
+        else:
+            st.warning("No assets matched your filter criteria. Try relaxing the indicator settings.")
+
+if 'last_results' in st.session_state and not st.session_state['last_results'].empty:
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("📨 Send Results to Discord"):
+            send_to_discord(discord_webhook, st.session_state['last_results'])
+    with col2:
+        csv = st.session_state['last_results'].to_csv(index=False).encode('utf-8')
+        st.download_button("📥 Download CSV", data=csv, file_name="screener_results.csv", mime="text/csv")
