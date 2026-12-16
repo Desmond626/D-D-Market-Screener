@@ -234,6 +234,11 @@ if del_idx:
 
 discord_webhook = st.text_input("🔔 Discord Webhook URL (Required for Auto-Alert)", type="password")
 
+target_list = FOREX_LIST[:] if active_view == "💱 Forex Pairs Screener" else (COMMODITY_LIST[:] if active_view == "🪙 Commodities & Metals" else all_us[:us_limit])
+if custom_tickers.strip():
+    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
+target_list = list(dict.fromkeys(target_list))
+
 auto_col1, auto_col2 = st.columns([2, 2])
 with auto_col1:
     auto_scan_5m = st.checkbox("⏱️ Auto-Scan & Push to Discord every 5 mins", value=False)
@@ -266,11 +271,6 @@ def extract_sym_df(raw, sym, resample_4h=False):
     if resample_4h and not df_s.empty:
         df_s = df_s.resample("4h").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
     return df_s
-
-target_list = FOREX_LIST[:] if active_view == "💱 Forex Pairs Screener" else (COMMODITY_LIST[:] if active_view == "🪙 Commodities & Metals" else all_us[:us_limit])
-if custom_tickers.strip():
-    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
-target_list = list(dict.fromkeys(target_list))
 
 def execute_scan_and_alert(is_auto=False):
     if not st.session_state.mtf_rules:
