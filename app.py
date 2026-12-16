@@ -3,15 +3,12 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import requests
-from datetime import datetime
+import time
 
-st.set_page_config(page_title="Multi-Asset Custom Indicator Screener", layout="wide")
+st.set_page_config(page_title="Multi-Timeframe Pro Screener", layout="wide")
 
-# ==========================================
-# Header & Top Navigation Styling
-# ==========================================
-st.title("📊 Multi-Asset Custom Indicator Screener")
-st.caption("Custom Technical Indicator Filtering · US Stocks / Forex / Commodities · Free Live")
+st.title("📊 Multi-Asset & Multi-Timeframe Pro Screener")
+st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Cross-Timeframe Indicator Rule Builder")
 st.markdown("---")
 
 # ==========================================
@@ -31,7 +28,10 @@ STRENGTH_PAIRS = [
 FOREX_LIST = [
     "EURUSD=X", "USDJPY=X", "GBPUSD=X", "AUDUSD=X", "USDCAD=X",
     "USDCHF=X", "NZDUSD=X", "EURJPY=X", "GBPJPY=X", "EURGBP=X",
-    "AUDJPY=X", "USDMYR=X", "SGDMYR=X", "USDCNH=X", "USDHKD=X"
+    "AUDJPY=X", "EURAUD=X", "EURCAD=X", "EURCHF=X", "EURNZD=X",
+    "GBPAUD=X", "GBPCAD=X", "GBPCHF=X", "GBPNZD=X", "AUDCAD=X",
+    "AUDCHF=X", "AUDNZD=X", "NZDCAD=X", "NZDCHF=X", "NZDJPY=X",
+    "CADJPY=X", "CADCHF=X", "CHFJPY=X", "USDMYR=X", "SGDMYR=X"
 ]
 
 COMMODITY_LIST = [
@@ -42,7 +42,7 @@ COMMODITY_LIST = [
 def get_all_us_stocks():
     try:
         headers = {'User-Agent': 'MarketScreenerApp/1.0 (contact@example.com)'}
-        url = "https://www.sec.gov/files/company_tickers.json"
+        url = "https://sec.gov"
         res = requests.get(url, headers=headers, timeout=10)
         data = res.json()
         tickers = [
@@ -55,71 +55,9 @@ def get_all_us_stocks():
         return ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK-B", "AVGO", "JPM"]
 
 # ==========================================
-# 2. Currency Strength Matrix (0 - 100)
+# 2. Live Currency Strength Meter (M15, H1, H4, D1) + Line Chart
 # ==========================================
-@st.cache_data(ttl=60)
-def compute_strength_matrix():
-    try:
-        data = yf.download(STRENGTH_PAIRS, period="1mo", interval="1d", group_by="ticker", threads=True, progress=False)
-        windows = {"Intraday (1D)": 1, "Short (3D)": 3, "Swing (7D)": 7, "Trend (14D)": 14}
-        raw_scores = {c: {w: [] for w in windows} for c in CURRENCIES}
-
-        for pair in STRENGTH_PAIRS:
-            if pair not in data.columns.get_level_values(0):
-                continue
-            close = data[pair]['Close'].dropna()
-            if len(close) < 16:
-                continue
-            base, quote = pair[:3], pair[3:6]
-            for label, days in windows.items():
-                pct = ((float(close.iloc[-1]) - float(close.iloc[-1 - days])) / float(close.iloc[-1 - days])) * 100
-                if base in raw_scores:
-                    raw_scores[base][label].append(pct)
-                if quote in raw_scores:
-                    raw_scores[quote][label].append(-pct)
-
-        matrix_rows = []
-        for c in CURRENCIES:
-            row = {"Currency": c}
-            for label in windows:
-                vals = raw_scores[c][label]
-                row[label] = np.mean(vals) if vals else 0.0
-            matrix_rows.append(row)
-
-        df_mat = pd.DataFrame(matrix_rows).set_index("Currency")
-        for label in windows:
-            col_min, col_max = df_mat[label].min(), df_mat[label].max()
-            if col_max > col_min:
-                df_mat[label] = ((df_mat[label] - col_min) / (col_max - col_min) * 100).round(1)
-            else:
-                df_mat[label] = 50.0
-        return df_mat.sort_values(by="Intraday (1D)", ascending=False)
-    except Exception:
-        return pd.DataFrame()
-
-col_m1, col_m2 = st.columns([4, 1])
-with col_m1:
-    st.subheader("⚡ Strength Matrix (0 - 100)")
-with col_m2:
-    if st.button("🔄 Refresh Matrix"):
-        compute_strength_matrix.clear()
-
-df_strength = compute_strength_matrix()
-if not df_strength.empty:
-    st.dataframe(
-        df_strength.style.background_gradient(cmap="RdYlGn", vmin=0, vmax=100).format("{:.1f}"),
-        use_container_width=True
-    )
-    st.caption("Scores are normalized on a 0–100 scale across EUR, USD, GBP, JPY, AUD, NZD, CAD, and CHF.")
-else:
-    st.warning("Unable to load Currency Strength Matrix right now. Click Refresh Matrix to retry.")
-
-st.markdown("---")
-
-# ==========================================
-# 3. Pure Pandas Indicators (RSI, MACD, MA, BB, ADX)
-# ==========================================
-def calc_rsi(close, period=14):
+def calc_rsi_series(close, period=14):
     delta = close.diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
@@ -128,226 +66,319 @@ def calc_rsi(close, period=14):
     rs = avg_gain / avg_loss
     return 100 - (100 / (1 + rs))
 
-def calc_macd(close, fast=12, slow=26, signal=9):
-    ema_fast = close.ewm(span=fast, adjust=False).mean()
-    ema_slow = close.ewm(span=slow, adjust=False).mean()
-    macd_line = ema_fast - ema_slow
-    signal_line = macd_line.ewm(span=signal, adjust=False).mean()
-    return macd_line, signal_line, macd_line - signal_line
+@st.cache_data(ttl=30)
+def get_live_csm_data():
+    """Compute realistic 0-100 Currency Strength (M15, H1, H4, D1) and H1 historical strength curves."""
+    try:
+        # Fetch 15m data (5 days) for M15 and H1 curves, and 1h data (1 month) for H4 and D1
+        df_15m = yf.download(STRENGTH_PAIRS, period="5d", interval="15m", group_by="ticker", threads=True, progress=False)
+        df_1h = yf.download(STRENGTH_PAIRS, period="1mo", interval="1h", group_by="ticker", threads=True, progress=False)
 
-def calc_bb(close, period=20, std_dev=2.0):
-    mid = close.rolling(window=period).mean()
-    std = close.rolling(window=period).std()
-    return mid + (std * std_dev), mid, mid - (std * std_dev)
+        tf_scores = {c: {"M15": [], "H1": [], "H4": [], "D1": []} for c in CURRENCIES}
+        h1_history = {c: [] for c in CURRENCIES}
 
-def calc_adx(df, period=14):
-    high, low, close = df['High'], df['Low'], df['Close']
-    plus_dm = high.diff().clip(lower=0)
-    minus_dm = (-low.diff()).clip(lower=0)
-    plus_dm = np.where(plus_dm > minus_dm, plus_dm, 0.0)
-    minus_dm = np.where(minus_dm > plus_dm, minus_dm, 0.0)
-    tr = pd.concat([high - low, (high - close.shift()).abs(), (low - close.shift()).abs()], axis=1).max(axis=1)
-    atr = tr.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
-    plus_di = 100 * (pd.Series(plus_dm, index=df.index).ewm(alpha=1/period, min_periods=period, adjust=False).mean() / atr)
-    minus_di = 100 * (pd.Series(minus_dm, index=df.index).ewm(alpha=1/period, min_periods=period, adjust=False).mean() / atr)
-    dx = (abs(plus_di - minus_di) / (plus_di + minus_di)) * 100
-    return dx.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+        for pair in STRENGTH_PAIRS:
+            base, quote = pair[:3], pair[3:6]
+            # M15 & H1 from 15m bars
+            if pair in df_15m.columns.get_level_values(0):
+                c15 = df_15m[pair]['Close'].dropna()
+                if len(c15) > 20:
+                    rsi_15 = calc_rsi_series(c15, 14)
+                    val_m15 = float(rsi_15.iloc[-1])
+                    if pd.notna(val_m15):
+                        tf_scores[base]["M15"].append(val_m15)
+                        tf_scores[quote]["M15"].append(100.0 - val_m15)
+
+                    # Resample 15m to 1h for H1 current & historical curve
+                    c1h_res = c15.resample("1h").last().dropna()
+                    if len(c1h_res) > 20:
+                        rsi_1h = calc_rsi_series(c1h_res, 14).dropna()
+                        if len(rsi_1h) >= 40:
+                            val_h1 = float(rsi_1h.iloc[-1])
+                            tf_scores[base]["H1"].append(val_h1)
+                            tf_scores[quote]["H1"].append(100.0 - val_h1)
+                            h1_history[base].append(rsi_1h.iloc[-48:])
+                            h1_history[quote].append(100.0 - rsi_1h.iloc[-48:])
+
+            # H4 & D1 from 1h bars resampled
+            if pair in df_1h.columns.get_level_values(0):
+                c1h = df_1h[pair]['Close'].dropna()
+                if len(c1h) > 60:
+                    c4h = c1h.resample("4h").last().dropna()
+                    if len(c4h) > 16:
+                        val_h4 = float(calc_rsi_series(c4h, 14).iloc[-1])
+                        if pd.notna(val_h4):
+                            tf_scores[base]["H4"].append(val_h4)
+                            tf_scores[quote]["H4"].append(100.0 - val_h4)
+                    cd1 = c1h.resample("1D").last().dropna()
+                    if len(cd1) > 15:
+                        val_d1 = float(calc_rsi_series(cd1, 14).iloc[-1])
+                        if pd.notna(val_d1):
+                            tf_scores[base]["D1"].append(val_d1)
+                            tf_scores[quote]["D1"].append(100.0 - val_d1)
+
+        rows = []
+        for c in CURRENCIES:
+            rows.append({
+                "Currency": c,
+                "M15": round(np.mean(tf_scores[c]["M15"]), 2) if tf_scores[c]["M15"] else 50.0,
+                "H1": round(np.mean(tf_scores[c]["H1"]), 2) if tf_scores[c]["H1"] else 50.0,
+                "H4": round(np.mean(tf_scores[c]["H4"]), 2) if tf_scores[c]["H4"] else 50.0,
+                "D1": round(np.mean(tf_scores[c]["D1"]), 2) if tf_scores[c]["D1"] else 50.0,
+            })
+        df_matrix = pd.DataFrame(rows).set_index("Currency")
+
+        # Build historical curve DataFrame
+        curve_dict = {}
+        for c in CURRENCIES:
+            if h1_history[c]:
+                combined = pd.concat(h1_history[c], axis=1).mean(axis=1)
+                curve_dict[c] = combined.round(2)
+        df_curves = pd.DataFrame(curve_dict).dropna()
+
+        return df_matrix, df_curves
+    except Exception:
+        return pd.DataFrame(), pd.DataFrame()
+
+# Render Top CSM Section (Matching Image 2 Layout)
+csm_hdr1, csm_hdr2, csm_hdr3 = st.columns([3, 1, 1])
+with csm_hdr1:
+    st.subheader("⚡ Currency Strength Meter (M15 · H1 · H4 · D1)")
+with csm_hdr2:
+    auto_refresh = st.checkbox("🔴 Live Auto-Refresh (60s)", value=False)
+with csm_hdr3:
+    if st.button("🔄 Refresh Now"):
+        get_live_csm_data.clear()
+
+df_csm, df_curves = get_live_csm_data()
+
+col_mat, col_chart = st.columns([1.1, 1.9])
+with col_mat:
+    st.markdown("**Strength Matrix (0 - 100)**")
+    if not df_csm.empty:
+        def style_csm_cells(val):
+            if val >= 60:
+                return "background-color: #0d7a5f; color: white; font-weight: bold;"
+            elif val >= 52:
+                return "background-color: #8c9e2a; color: white; font-weight: bold;"
+            elif val >= 45:
+                return "background-color: #c28e1d; color: white; font-weight: bold;"
+            else:
+                return "background-color: #b81d38; color: white; font-weight: bold;"
+
+        st.dataframe(
+            df_csm.style.map(style_csm_cells).format("{:.2f}"),
+            use_container_width=True,
+            height=320
+        )
+    else:
+        st.info("Loading Strength Matrix...")
+
+with col_chart:
+    st.markdown("**Currency Relative Strength Curve (0 - 100 | H1 Live Trend)**")
+    if not df_curves.empty:
+        st.line_chart(df_curves, height=320, use_container_width=True)
+    else:
+        st.info("Loading Strength Chart...")
+
+st.markdown("---")
 # ==========================================
-# 4. Active View Switcher & Inline Filter Toolbar
+# 3. Indicator Calculation Library
 # ==========================================
-st.info("💡 **Custom Filter Tip:** Configure **Filters** in the screener toolbar below to combine RSI, MACD, EMA/SMA, Bollinger Bands, or ADX.")
+def compute_indicator_value(df, ind_type, period):
+    close = df['Close']
+    high = df['High']
+    low = df['Low']
+
+    if ind_type == "Price (Close)":
+        return close
+    elif ind_type == "EMA":
+        return close.ewm(span=period, adjust=False).mean()
+    elif ind_type == "SMA":
+        return close.rolling(window=period).mean()
+    elif ind_type == "RSI":
+        return calc_rsi_series(close, period)
+    elif ind_type == "MACD Line":
+        return close.ewm(span=12, adjust=False).mean() - close.ewm(span=26, adjust=False).mean()
+    elif ind_type == "MACD Signal":
+        macd = close.ewm(span=12, adjust=False).mean() - close.ewm(span=26, adjust=False).mean()
+        return macd.ewm(span=9, adjust=False).mean()
+    elif ind_type == "MACD Hist":
+        macd = close.ewm(span=12, adjust=False).mean() - close.ewm(span=26, adjust=False).mean()
+        sig = macd.ewm(span=9, adjust=False).mean()
+        return macd - sig
+    elif ind_type == "BB Upper":
+        mid = close.rolling(window=period).mean()
+        return mid + 2.0 * close.rolling(window=period).std()
+    elif ind_type == "BB Lower":
+        mid = close.rolling(window=period).mean()
+        return mid - 2.0 * close.rolling(window=period).std()
+    elif ind_type == "ADX":
+        plus_dm = high.diff().clip(lower=0)
+        minus_dm = (-low.diff()).clip(lower=0)
+        plus_dm = np.where(plus_dm > minus_dm, plus_dm, 0.0)
+        minus_dm = np.where(minus_dm > plus_dm, minus_dm, 0.0)
+        tr = pd.concat([high - low, (high - close.shift()).abs(), (low - close.shift()).abs()], axis=1).max(axis=1)
+        atr = tr.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+        p_di = 100 * (pd.Series(plus_dm, index=df.index).ewm(alpha=1/period, min_periods=period, adjust=False).mean() / atr)
+        m_di = 100 * (pd.Series(minus_dm, index=df.index).ewm(alpha=1/period, min_periods=period, adjust=False).mean() / atr)
+        dx = (abs(p_di - m_di) / (p_di + m_di)) * 100
+        return dx.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+    return close
+
+def check_single_rule(df, rule):
+    s_left = compute_indicator_value(df, rule["left_ind"], rule["left_period"]).dropna()
+    if len(s_left) < 3:
+        return False, None
+
+    curr_l = float(s_left.iloc[-1])
+    prev_l = float(s_left.iloc[-2])
+
+    if rule["op"] == "Price Support On (Bounce / Touch)":
+        # Price is right above EMA/SMA (within 0.35% above) or low dipped to touch it and closed above
+        s_ma = compute_indicator_value(df, rule["right_ind"], rule["right_period"]).dropna()
+        if len(s_ma) < 3:
+            return False, None
+        ma_val = float(s_ma.iloc[-1])
+        c_close = float(df['Close'].iloc[-1])
+        c_low = float(df['Low'].iloc[-1])
+        dist_pct = (c_close - ma_val) / ma_val * 100
+        touched_or_near = (c_low <= ma_val * 1.0015 and c_close >= ma_val) or (0.0 <= dist_pct <= 0.35)
+        return touched_or_near, round(ma_val, 5)
+
+    if rule["right_mode"] == "Fixed Value":
+        target = float(rule["fixed_val"])
+        if rule["op"] == ">":
+            return curr_l > target, round(curr_l, 4)
+        elif rule["op"] == "<":
+            return curr_l < target, round(curr_l, 4)
+        elif rule["op"] == "Crosses Above":
+            return (prev_l <= target and curr_l > target), round(curr_l, 4)
+        elif rule["op"] == "Crosses Below":
+            return (prev_l >= target and curr_l < target), round(curr_l, 4)
+    else:
+        s_right = compute_indicator_value(df, rule["right_ind"], rule["right_period"]).dropna()
+        if len(s_right) < 3:
+            return False, None
+        curr_r = float(s_right.iloc[-1])
+        prev_r = float(s_right.iloc[-2])
+        if rule["op"] == ">":
+            return curr_l > curr_r, f"{round(curr_l, 5)} > {round(curr_r, 5)}"
+        elif rule["op"] == "<":
+            return curr_l < curr_r, f"{round(curr_l, 5)} < {round(curr_r, 5)}"
+        elif rule["op"] == "Crosses Above":
+            return (prev_l <= prev_r and curr_l > curr_r), f"{round(curr_l, 5)} x> {round(curr_r, 5)}"
+        elif rule["op"] == "Crosses Below":
+            return (prev_l >= prev_r and curr_l < curr_r), f"{round(curr_l, 5)} x< {round(curr_r, 5)}"
+    return False, None
+
+# ==========================================
+# 4. Multi-Timeframe Custom Rule Builder UI
+# ==========================================
+st.subheader("🎛️ Multi-Timeframe Custom Indicator Screener (AND Logic)")
 
 active_view = st.radio(
-    "Active View:",
-    options=["🇺🇸 US Stocks Screener", "💱 Forex Pairs Screener", "🪙 Commodities & Metals"],
+    "Active Market View:",
+    options=["💱 Forex Pairs Screener", "🪙 Commodities & Metals", "🇺🇸 US Stocks Screener"],
     horizontal=True
 )
 
-with st.expander("🎛️ Filters & Screener Toolbar (Click to Expand / Collapse)", expanded=True):
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        timeframe = st.selectbox("Timeframe", ["1d", "1h", "1wk"], index=0)
-    with c2:
-        if active_view == "🇺🇸 US Stocks Screener":
-            all_us_tickers = get_all_us_stocks()
-            us_limit = st.selectbox(
-                "US Stocks Scope",
-                [100, 300, 500, 1000, len(all_us_tickers)],
-                index=1,
-                format_func=lambda x: f"All US Stocks ({x})" if x > 1000 else f"Top {x} US Stocks"
-            )
-        else:
-            us_limit = 0
-            st.text_input("Market Pool", value=active_view, disabled=True)
-    with c3:
-        custom_tickers = st.text_input("Extra Custom Tickers", placeholder="e.g., BTC-USD, PLTR")
-
-    f1, f2, f3, f4, f5 = st.columns(5)
-    with f1:
-        use_rsi = st.checkbox("RSI Filter", value=True)
-        rsi_period = st.number_input("RSI Period", 2, 50, 14)
-        rsi_min, rsi_max = st.slider("RSI Range", 0, 100, (0, 35))
-    with f2:
-        use_ma = st.checkbox("EMA / SMA Filter", value=True)
-        ma_type = st.selectbox("MA Type", ["EMA", "SMA"])
-        ma_short = st.number_input("Short MA", 5, 100, 20)
-        ma_long = st.number_input("Long MA", 20, 250, 50)
-        ma_cond = st.selectbox("MA Rule", ["Price > Short > Long", "Price < Short < Long", "Golden Cross", "Death Cross"])
-    with f3:
-        use_macd = st.checkbox("MACD Filter", value=False)
-        macd_cond = st.selectbox("MACD Rule", ["Hist > 0 (Bullish)", "Hist < 0 (Bearish)", "Bullish Crossover", "Bearish Crossover"])
-    with f4:
-        use_bb = st.checkbox("Bollinger Bands", value=False)
-        bb_period = st.number_input("BB Period", 5, 50, 20)
-        bb_cond = st.selectbox("BB Position", ["Above Upper", "Below Lower", "Above Mid", "Below Mid"])
-    with f5:
-        use_adx = st.checkbox("ADX Trend Filter", value=False)
-        adx_period = st.number_input("ADX Period", 5, 50, 14)
-        adx_min = st.number_input("Min ADX Strength", 0, 100, 25)
-
-    discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional)", type="password")
-
-# ==========================================
-# 5. Screener Evaluation & Execution Engine
-# ==========================================
-def evaluate_ticker(sym, df):
-    try:
-        df = df.dropna(subset=['Close', 'High', 'Low'])
-        if len(df) < max(ma_long, bb_period, adx_period * 2, 30):
-            return None
-
-        close = df['Close']
-        curr_price = float(close.iloc[-1])
-        prev_price = float(close.iloc[-2])
-        pct_change = ((curr_price - prev_price) / prev_price) * 100
-
-        curr_rsi = float(calc_rsi(close, rsi_period).iloc[-1])
-        if pd.isna(curr_rsi) or (use_rsi and not (rsi_min <= curr_rsi <= rsi_max)):
-            return None
-
-        if ma_type == "EMA":
-            ma_s = close.ewm(span=ma_short, adjust=False).mean()
-            ma_l = close.ewm(span=ma_long, adjust=False).mean()
-        else:
-            ma_s = close.rolling(window=ma_short).mean()
-            ma_l = close.rolling(window=ma_long).mean()
-
-        c_ms, p_ms = float(ma_s.iloc[-1]), float(ma_s.iloc[-2])
-        c_ml, p_ml = float(ma_l.iloc[-1]), float(ma_l.iloc[-2])
-
-        if use_ma:
-            if ma_cond == "Price > Short > Long" and not (curr_price > c_ms > c_ml):
-                return None
-            elif ma_cond == "Price < Short < Long" and not (curr_price < c_ms < c_ml):
-                return None
-            elif ma_cond == "Golden Cross" and not (p_ms <= p_ml and c_ms > c_ml):
-                return None
-            elif ma_cond == "Death Cross" and not (p_ms >= p_ml and c_ms < c_ml):
-                return None
-
-        _, _, macd_hist = calc_macd(close)
-        c_diff, p_diff = float(macd_hist.iloc[-1]), float(macd_hist.iloc[-2])
-        if use_macd:
-            if macd_cond == "Hist > 0 (Bullish)" and c_diff <= 0:
-                return None
-            elif macd_cond == "Hist < 0 (Bearish)" and c_diff >= 0:
-                return None
-            elif macd_cond == "Bullish Crossover" and not (p_diff <= 0 and c_diff > 0):
-                return None
-            elif macd_cond == "Bearish Crossover" and not (p_diff >= 0 and c_diff < 0):
-                return None
-
-        bb_u, bb_m, bb_l = calc_bb(close, bb_period, 2.0)
-        u_val, m_val, l_val = float(bb_u.iloc[-1]), float(bb_m.iloc[-1]), float(bb_l.iloc[-1])
-        if use_bb:
-            if bb_cond == "Above Upper" and curr_price <= u_val:
-                return None
-            elif bb_cond == "Below Lower" and curr_price >= l_val:
-                return None
-            elif bb_cond == "Above Mid" and curr_price <= m_val:
-                return None
-            elif bb_cond == "Below Mid" and curr_price >= m_val:
-                return None
-
-        curr_adx = float(calc_adx(df, adx_period).iloc[-1])
-        if use_adx and (pd.isna(curr_adx) or curr_adx < adx_min):
-            return None
-
-        return {
-            "Ticker": sym,
-            "Last Price": round(curr_price, 4),
-            "Change (%)": round(pct_change, 2),
-            f"RSI({rsi_period})": round(curr_rsi, 2),
-            f"{ma_type}{ma_short}": round(c_ms, 4),
-            f"{ma_type}{ma_long}": round(c_ml, 4),
-            "MACD Hist": round(c_diff, 4),
-            f"ADX({adx_period})": round(curr_adx, 2),
-            "BB Status": "Above Upper" if curr_price > u_val else ("Below Lower" if curr_price < l_val else "Inside")
-        }
-    except Exception:
-        return None
-
-target_list = []
-if active_view == "🇺🇸 US Stocks Screener":
-    target_list.extend(all_us_tickers[:us_limit])
-elif active_view == "💱 Forex Pairs Screener":
-    target_list.extend(FOREX_LIST)
-else:
-    target_list.extend(COMMODITY_LIST)
-
-if custom_tickers.strip():
-    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
-target_list = list(dict.fromkeys(target_list))
-
-if st.button(f"🚀 Run {active_view} ({len(target_list)} Assets)", type="primary"):
-    results = []
-    batch_size = 100
-    batches = (len(target_list) + batch_size - 1) // batch_size
-    period_map = {"1h": "1mo", "1d": "1y", "1wk": "2y"}
-    prog = st.progress(0)
-    status = st.empty()
-
-    for i in range(batches):
-        b_syms = target_list[i * batch_size : (i + 1) * batch_size]
-        status.text(f"Scanning batch {i + 1}/{batches} ({len(b_syms)} tickers)...")
-        try:
-            raw_data = yf.download(b_syms, period=period_map[timeframe], interval=timeframe, group_by="ticker", threads=True, progress=False)
-            for sym in b_syms:
-                df_s = raw_data if len(b_syms) == 1 else (raw_data[sym] if sym in raw_data.columns.get_level_values(0) else pd.DataFrame())
-                res = evaluate_ticker(sym, df_s)
-                if res:
-                    results.append(res)
-        except Exception:
-            pass
-        prog.progress((i + 1) / batches)
-
-    status.empty()
-    prog.empty()
-
-    if results:
-        st.session_state['screener_df'] = pd.DataFrame(results)
-        st.success(f"🎉 Found {len(results)} matching assets in {active_view}!")
+c_m1, c_m2 = st.columns([2, 2])
+with c_m1:
+    if active_view == "🇺🇸 US Stocks Screener":
+        all_us_tickers = get_all_us_stocks()
+        us_limit = st.selectbox("US Stocks Scan Limit", [100, 300, 500, 1000], index=0)
     else:
-        st.session_state['screener_df'] = pd.DataFrame()
-        st.warning("No assets matched your filter criteria.")
+        us_limit = 0
+        st.text_input("Selected Asset Pool", value=active_view, disabled=True)
+with c_m2:
+    custom_tickers = st.text_input("Extra Custom Tickers (comma-separated)", placeholder="e.g., BTC-USD, XAUUSD=X, NVDA")
 
-if 'screener_df' in st.session_state and not st.session_state['screener_df'].empty:
-    st.dataframe(st.session_state['screener_df'], use_container_width=True)
-    col_a, col_b = st.columns(2)
-    with col_a:
-        csv_bytes = st.session_state['screener_df'].to_csv(index=False).encode("utf-8")
-        st.download_button("📥 Export CSV", data=csv_bytes, file_name="screener_output.csv", mime="text/csv")
-    with col_b:
-        if st.button("📨 Send Alert to Discord"):
-            if not discord_webhook:
-                st.warning("Enter Discord Webhook URL in the toolbar above.")
-            else:
-                top_rows = st.session_state['screener_df'].head(25)
-                msg = [f"🚨 **{active_view} ({timeframe})** - {len(st.session_state['screener_df'])} matches:"]
-                for _, r in top_rows.iterrows():
-                    msg.append(f"• **{r['Ticker']}** | Price: `{r['Last Price']}` ({r['Change (%)']}%) | RSI: `{r[f'RSI({rsi_period})']}` | ADX: `{r[f'ADX({adx_period})']}`")
-                resp = requests.post(discord_webhook, json={"content": "\n".join(msg)})
-                if resp.status_code in (200, 204):
-                    st.success("✅ Sent to Discord!")
-                else:
-                    st.error(f"❌ Discord error: {resp.status_code}")
+# Initialize Default Multi-Timeframe Rules (Matching User's Exact Example!)
+if "mtf_rules" not in st.session_state:
+    st.session_state.mtf_rules = [
+        {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+        {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+        {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 50, "fixed_val": 0.0},
+        {"tf": "1h", "left_ind": "SMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    ]
+
+btn_col1, btn_col2, _ = st.columns([1.2, 1.2, 4])
+with btn_col1:
+    if st.button("➕ Add Condition Rule"):
+        st.session_state.mtf_rules.append(
+            {"tf": "1h", "left_ind": "RSI", "left_period": 14, "op": "<", "right_mode": "Fixed Value", "right_ind": "SMA", "right_period": 50, "fixed_val": 30.0}
+        )
+with btn_col2:
+    if st.button("🗑️ Clear All Rules"):
+        st.session_state.mtf_rules = []
+
+IND_OPTIONS = ["Price (Close)", "EMA", "SMA", "RSI", "MACD Line", "MACD Signal", "MACD Hist", "BB Upper", "BB Lower", "ADX"]
+TF_OPTIONS = ["15m", "1h", "4h", "1d", "1wk"]
+OP_OPTIONS = [">", "<", "Crosses Above", "Crosses Below", "Price Support On (Bounce / Touch)"]
+
+rules_to_remove = []
+for idx, r in enumerate(st.session_state.mtf_rules):
+    with st.container():
+        cols = st.columns([1.0, 1.4, 0.9, 1.8, 1.1, 1.4, 0.9, 0.5])
+        r["tf"] = cols[0].selectbox("Timeframe", TF_OPTIONS, index=TF_OPTIONS.index(r["tf"]), key=f"tf_{idx}")
+        r["left_ind"] = cols[1].selectbox("Indicator A", IND_OPTIONS, index=IND_OPTIONS.index(r["left_ind"]), key=f"li_{idx}")
+        r["left_period"] = cols[2].number_input("Period A", 1, 500, int(r["left_period"]), key=f"lp_{idx}")
+        r["op"] = cols[3].selectbox("Condition", OP_OPTIONS, index=OP_OPTIONS.index(r["op"]), key=f"op_{idx}")
+
+        if r["op"] == "Price Support On (Bounce / Touch)":
+            r["right_mode"] = "Indicator"
+            cols[4].text_input("Target", value="Support MA", disabled=True, key=f"rm_disp_{idx}")
+        else:
+            r["right_mode"] = cols[4].selectbox("Compare To", ["Indicator", "Fixed Value"], index=0 if r["right_mode"] == "Indicator" else 1, key=f"rm_{idx}")
+
+        if r["right_mode"] == "Indicator":
+            r["right_ind"] = cols[5].selectbox("Indicator B", IND_OPTIONS, index=IND_OPTIONS.index(r["right_ind"]), key=f"ri_{idx}")
+            r["right_period"] = cols[6].number_input("Period B", 1, 500, int(r["right_period"]), key=f"rp_{idx}")
+        else:
+            r["fixed_val"] = cols[5].number_input("Value", -10000.0, 100000.0, float(r["fixed_val"]), key=f"fv_{idx}")
+            cols[6].write("")
+
+        if cols[7].button("❌", key=f"del_{idx}"):
+            rules_to_remove.append(idx)
+
+if rules_to_remove:
+    for i in sorted(rules_to_remove, reverse=True):
+        st.session_state.mtf_rules.pop(i)
+    st.rerun()
+
+discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional)", type="password")
+
+# ==========================================
+# 5. Multi-Timeframe Data Fetcher & Scanner
+# ==========================================
+def fetch_tf_data(tickers, tf):
+    # Map timeframe to appropriate download period so 200 SMA/EMA has enough bars
+    if tf == "15m":
+        raw = yf.download(tickers, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False)
+        return raw, False
+    elif tf == "1h":
+        raw = yf.download(tickers, period="3mo", interval="1h", group_by="ticker", threads=True, progress=False)
+        return raw, False
+    elif tf == "4h":
+        raw = yf.download(tickers, period="6mo", interval="1h", group_by="ticker", threads=True, progress=False)
+        return raw, True  # Needs 4h resampling
+    elif tf == "1d":
+        raw = yf.download(tickers, period="2y", interval="1d", group_by="ticker", threads=True, progress=False)
+        return raw, False
+    else:
+        raw = yf.download(tickers, period="5y", interval="1wk", group_by="ticker", threads=True, progress=False)
+        return raw, False
+
+def extract_sym_df(raw_data, sym, total_syms, resample_4h=False):
+    if total_syms == 1:
+        df_s = raw_data.copy()
+    else:
+        if sym not in raw_data.columns.get_level_values(0):
+            return pd.DataFrame()
+        df_s = raw_data[sym].copy()
+    df_s = df_s.dropna(subset=['Close'])
+    if resample_4h and not df_s.empty:
+        df_s = df_s.resample("4h").agg({
+
+
