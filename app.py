@@ -492,18 +492,28 @@ if st.button(f"🚀 Run Multi-Timeframe Scan ({len(target_list)} Assets)", type=
             st.warning("No assets matched all cross-timeframe rules simultaneously.")
 
 if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].empty:
-    st.dataframe(st.session_state['mtf_results'], use_container_width=True)
-    col_a, col_b = st.columns(2)
-    with col_a:
-        csv_data = st.session_state['mtf_results'].to_csv(index=False).encode("utf-8")
-        st.download_button("📥 Download Results (CSV)", data=csv_data, file_name="mtf_screener_results.csv", mime="text/csv")
-    with col_b:
+    res_df = st.session_state['mtf_results']
+    matched_tickers = res_df['Ticker'].tolist()
+
+    top_bar1, top_bar2, top_bar3 = st.columns([2, 2.5, 1.5])
+    with top_bar1:
+        chart_tf = st.radio("Chart Timeframe (All Charts)", ["15m", "30m", "1h", "4h", "1d"], index=0, horizontal=True)
+    with top_bar2:
+        show_mas = st.multiselect("Overlay Moving Averages", ["EMA 18", "EMA 50", "SMA 50", "SMA 200"], default=["EMA 18", "EMA 50", "SMA 200"])
+    with top_bar3:
+        cols_per_row = st.selectbox("Charts per Row", [1, 2], index=1)
+
+    act_c1, act_c2, _ = st.columns([1.2, 1.2, 4])
+    with act_c1:
+        csv_data = res_df.to_csv(index=False).encode("utf-8")
+        st.download_button("📥 Download CSV", data=csv_data, file_name="mtf_screener_results.csv", mime="text/csv")
+    with act_c2:
         if st.button("📨 Send to Discord"):
             if not discord_webhook:
                 st.warning("Please enter Discord Webhook URL above.")
             else:
-                lines = [f"🚨 **Multi-Timeframe Screener Alert ({active_view})** - {len(st.session_state['mtf_results'])} matches:"]
-                for _, r in st.session_state['mtf_results'].head(25).iterrows():
+                lines = [f"🚨 **Multi-Timeframe Screener Alert ({active_view})** - {len(res_df)} matches:"]
+                for _, r in res_df.head(25).iterrows():
                     lines.append(f"• **{r['Ticker']}** | Price: `{r['Last Price']}`")
                 resp = requests.post(discord_webhook, json={"content": "\n".join(lines)})
                 if resp.status_code in (200, 204):
@@ -512,65 +522,68 @@ if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].emp
                     st.error(f"❌ Discord Error: {resp.status_code}")
 
     st.markdown("---")
-    st.subheader("🕯️ Interactive Candlestick Chart Viewer")
-    chart_c1, chart_c2, chart_c3 = st.columns([1.5, 2, 2.5])
-    with chart_c1:
-        matched_tickers = st.session_state['mtf_results']['Ticker'].tolist()
-        selected_chart_sym = st.selectbox("Select Matched Ticker to View Chart", matched_tickers)
-    with chart_c2:
-        chart_tf = st.radio("Chart Timeframe", ["15m", "30m", "1h", "4h", "1d"], index=0, horizontal=True)
-    with chart_c3:
-        show_mas = st.multiselect("Overlay Moving Averages", ["EMA 18", "EMA 50", "SMA 50", "SMA 200"], default=["EMA 18", "EMA 50", "SMA 200"])
 
-    raw_c, need_4h_c = fetch_tf_data([selected_chart_sym], chart_tf)
-    df_c = extract_sym_df(raw_c, selected_chart_sym, 1, need_4h_c)
+    # Batch download chart data for all matched tickers at once
+    raw_all_charts, need_4h_all = fetch_tf_data(matched_tickers, chart_tf)
 
-    if not df_c.empty:
-        df_plot = df_c.tail(120).copy()
-        fig_candle = go.Figure()
-        fig_candle.add_trace(go.Candlestick(
-            x=df_plot.index,
-            open=df_plot['Open'],
-            high=df_plot['High'],
-            low=df_plot['Low'],
-            close=df_plot['Close'],
-            increasing_line_color="#089981",
-            decreasing_line_color="#F23645",
-            name=selected_chart_sym
-        ))
+    for i in range(0, len(matched_tickers), cols_per_row):
+        row_cols = st.columns(cols_per_row)
+        for j in range(cols_per_row):
+            if i + j >= len(matched_tickers):
+                break
+            sym = matched_tickers[i + j]
+            row_record = res_df[res_df['Ticker'] == sym].iloc[0]
+            df_c = extract_sym_df(raw_all_charts, sym, len(matched_tickers), need_4h_all)
 
-        ma_styles = {
-            "EMA 18": (df_c['Close'].ewm(span=18, adjust=False).mean(), "#2962FF"),
-            "EMA 50": (df_c['Close'].ewm(span=50, adjust=False).mean(), "#FF9800"),
-            "SMA 50": (df_c['Close'].rolling(50).mean(), "#E040FB"),
-            "SMA 200": (df_c['Close'].rolling(200).mean(), "#FFFFFF"),
-        }
-        for ma_name in show_mas:
-            series_ma, color_ma = ma_styles[ma_name]
-            fig_candle.add_trace(go.Scatter(
-                x=df_plot.index,
-                y=series_ma.reindex(df_plot.index),
-                mode="lines",
-                name=ma_name,
-                line=dict(color=color_ma, width=1.6)
-            ))
+            with row_cols[j]:
+                if not df_c.empty:
+                    df_plot = df_c.tail(100).copy()
+                    fig_candle = go.Figure()
+                    fig_candle.add_trace(go.Candlestick(
+                        x=df_plot.index,
+                        open=df_plot['Open'],
+                        high=df_plot['High'],
+                        low=df_plot['Low'],
+                        close=df_plot['Close'],
+                        increasing_line_color="#089981",
+                        decreasing_line_color="#F23645",
+                        name=sym
+                    ))
 
-        last_close = float(df_plot['Close'].iloc[-1])
-        fig_candle.add_hline(y=last_close, line_dash="dot", line_color="#F23645", annotation_text=f"{last_close:.5f}")
+                    ma_styles = {
+                        "EMA 18": (df_c['Close'].ewm(span=18, adjust=False).mean(), "#2962FF"),
+                        "EMA 50": (df_c['Close'].ewm(span=50, adjust=False).mean(), "#FF9800"),
+                        "SMA 50": (df_c['Close'].rolling(50).mean(), "#E040FB"),
+                        "SMA 200": (df_c['Close'].rolling(200).mean(), "#FFFFFF"),
+                    }
+                    for ma_name in show_mas:
+                        series_ma, color_ma = ma_styles[ma_name]
+                        fig_candle.add_trace(go.Scatter(
+                            x=df_plot.index,
+                            y=series_ma.reindex(df_plot.index),
+                            mode="lines",
+                            name=ma_name,
+                            line=dict(color=color_ma, width=1.5)
+                        ))
 
-        fig_candle.update_layout(
-            title=f"{selected_chart_sym} · {chart_tf} Candlestick Chart",
-            height=500,
-            xaxis_rangeslider_visible=False,
-            xaxis=dict(type="category", nticks=12, showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
-            yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
-            plot_bgcolor="#131722",
-            paper_bgcolor="#131722",
-            font=dict(color="#D1D4DC"),
-            margin=dict(l=10, r=60, t=40, b=20),
-            hovermode="x unified"
-        )
-        st.plotly_chart(fig_candle, use_container_width=True)
+                    last_close = float(df_plot['Close'].iloc[-1])
+                    fig_candle.add_hline(y=last_close, line_dash="dot", line_color="#F23645", annotation_text=f"{last_close:.5f}")
+
+                    fig_candle.update_layout(
+                        title=f"{sym} · {chart_tf} (Last: {row_record['Last Price']})",
+                        height=420,
+                        xaxis_rangeslider_visible=False,
+                        xaxis=dict(type="category", nticks=8, showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
+                        yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
+                        plot_bgcolor="#131722",
+                        paper_bgcolor="#131722",
+                        font=dict(color="#D1D4DC"),
+                        margin=dict(l=10, r=55, t=40, b=20),
+                        hovermode="x unified"
+                    )
+                    st.plotly_chart(fig_candle, use_container_width=True, key=f"chart_{sym}_{chart_tf}")
+                else:
+                    st.warning(f"No chart data available for {sym} on {chart_tf}.")
 
 if auto_refresh:
     time.sleep(60)
