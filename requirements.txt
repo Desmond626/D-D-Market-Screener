@@ -3,6 +3,6 @@ yfinance
 pandas
 numpy
 matplotlib
+mplfinance
 plotly
-kaleido
 requests
