@@ -1,7 +1,6 @@
 import streamlit as st
 import yfinance as yf
 import pandas as pd
-import ta
 import requests
 from datetime import datetime
 
@@ -49,7 +48,34 @@ def get_all_us_stocks():
         return ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK-B", "AVGO", "JPM"]
 
 # ==========================================
-# 2. Sidebar: Market Scope & Indicator Filters
+# 2. Pure Pandas Technical Indicator Helpers
+# ==========================================
+def calc_rsi(close, period=14):
+    delta = close.diff()
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
+    avg_gain = gain.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+    avg_loss = loss.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
+    rs = avg_gain / avg_loss
+    return 100 - (100 / (1 + rs))
+
+def calc_macd(close, fast=12, slow=26, signal=9):
+    ema_fast = close.ewm(span=fast, adjust=False).mean()
+    ema_slow = close.ewm(span=slow, adjust=False).mean()
+    macd_line = ema_fast - ema_slow
+    signal_line = macd_line.ewm(span=signal, adjust=False).mean()
+    hist = macd_line - signal_line
+    return macd_line, signal_line, hist
+
+def calc_bb(close, period=20, std_dev=2.0):
+    mid = close.rolling(window=period).mean()
+    std = close.rolling(window=period).std()
+    upper = mid + (std * std_dev)
+    lower = mid - (std * std_dev)
+    return upper, mid, lower
+
+# ==========================================
+# 3. Sidebar: Market Scope & Indicator Filters
 # ==========================================
 st.sidebar.header("🌍 1. Market Scope & Timeframe")
 scan_forex = st.sidebar.checkbox("Include Currency Pairs (Forex)", value=True)
@@ -57,7 +83,7 @@ scan_commodity = st.sidebar.checkbox("Include Commodities", value=True)
 scan_us_stocks = st.sidebar.checkbox("Include All US Stocks", value=True)
 
 us_stock_limit = 200
-all_us_tickers = []
+all_us_tickers = list()
 if scan_us_stocks:
     all_us_tickers = get_all_us_stocks()
     st.sidebar.caption(f"SEC US Stocks Database: {len(all_us_tickers)} tickers loaded")
@@ -145,7 +171,7 @@ st.sidebar.header("🔔 3. Discord Alert (Optional)")
 discord_webhook = st.sidebar.text_input("Discord Webhook URL", type="password")
 
 # ==========================================
-# 3. Batch Calculation Engine
+# 4. Batch Calculation Engine
 # ==========================================
 def classify_symbol(sym):
     if sym in FOREX_LIST or sym.endswith("=X"):
@@ -179,18 +205,18 @@ def evaluate_dataframe(sym, df):
                     return None
 
         # Calculate RSI
-        rsi_series = ta.momentum.RSIIndicator(close=close, window=rsi_period).rsi()
+        rsi_series = calc_rsi(close, rsi_period)
         curr_rsi = float(rsi_series.iloc[-1])
-        if use_rsi and not (rsi_min <= curr_rsi <= rsi_max):
+        if pd.isna(curr_rsi) or (use_rsi and not (rsi_min <= curr_rsi <= rsi_max)):
             return None
 
         # Calculate Moving Averages
         if ma_type == "EMA":
-            ma_s_series = ta.trend.EMAIndicator(close=close, window=ma_short).ema_indicator()
-            ma_l_series = ta.trend.EMAIndicator(close=close, window=ma_long).ema_indicator()
+            ma_s_series = close.ewm(span=ma_short, adjust=False).mean()
+            ma_l_series = close.ewm(span=ma_long, adjust=False).mean()
         else:
-            ma_s_series = ta.trend.SMAIndicator(close=close, window=ma_short).sma_indicator()
-            ma_l_series = ta.trend.SMAIndicator(close=close, window=ma_long).sma_indicator()
+            ma_s_series = close.rolling(window=ma_short).mean()
+            ma_l_series = close.rolling(window=ma_long).mean()
 
         curr_ma_s, prev_ma_s = float(ma_s_series.iloc[-1]), float(ma_s_series.iloc[-2])
         curr_ma_l, prev_ma_l = float(ma_l_series.iloc[-1]), float(ma_l_series.iloc[-2])
@@ -208,10 +234,10 @@ def evaluate_dataframe(sym, df):
                 return None
 
         # Calculate MACD
-        macd_ind = ta.trend.MACD(close=close)
-        curr_macd = float(macd_ind.macd().iloc[-1])
-        curr_diff = float(macd_ind.macd_diff().iloc[-1])
-        prev_diff = float(macd_ind.macd_diff().iloc[-2])
+        macd_line, _, macd_hist = calc_macd(close)
+        curr_macd = float(macd_line.iloc[-1])
+        curr_diff = float(macd_hist.iloc[-1])
+        prev_diff = float(macd_hist.iloc[-2])
 
         if use_macd:
             if macd_cond == "MACD Histogram > 0 (Bullish Momentum)" and curr_diff <= 0:
@@ -222,24 +248,3 @@ def evaluate_dataframe(sym, df):
                 return None
             elif macd_cond == "MACD Bearish Crossover (MACD < Signal)" and not (prev_diff >= 0 and curr_diff < 0):
                 return None
-            elif macd_cond == "Bullish Crossover Above Zero Line" and not (prev_diff <= 0 and curr_diff > 0 and curr_macd > 0):
-                return None
-
-        # Calculate Bollinger Bands
-        bb_ind = ta.volatility.BollingerBands(close=close, window=bb_period, window_dev=bb_std)
-        bb_h = float(bb_ind.bollinger_hband().iloc[-1])
-        bb_m = float(bb_ind.bollinger_mavg().iloc[-1])
-        bb_l = float(bb_ind.bollinger_lband().iloc[-1])
-
-        if use_bb:
-            if bb_cond == "Above Upper Band" and curr_price <= bb_h:
-                return None
-            elif bb_cond == "Below Lower Band" and curr_price >= bb_l:
-                return None
-            elif bb_cond == "Above Middle Band" and curr_price <= bb_m:
-                return None
-            elif bb_cond == "Below Middle Band" and curr_price >= bb_m:
-                return None
-
-        return {
-            "Category": classify_symbol(sym),
