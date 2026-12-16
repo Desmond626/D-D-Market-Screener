@@ -253,7 +253,7 @@ for idx, r in enumerate(st.session_state.mtf_rules):
     r["tf"] = cols[0].selectbox("Timeframe", TF_OPTS, index=TF_OPTS.index(r["tf"]), key=f"tf_{idx}")
     r["left_ind"] = cols[1].selectbox("Indicator A", IND_OPTS, index=IND_OPTS.index(r["left_ind"]), key=f"li_{idx}")
     r["left_period"] = cols[2].number_input("Period A", 1, 500, int(r["left_period"]), key=f"lp_{idx}")
-    r["op"] = cols[3].selectbox("Condition", OP_OPTS, index=OP_OPTIONS.index(r["op"]), key=f"op_{idx}")
+    r["op"] = cols[3].selectbox("Condition", OP_OPTS, index=OP_OPTS.index(r["op"]), key=f"op_{idx}")
     if r["op"] == "Price Support On (Bounce / Touch)":
         r["right_mode"] = "Indicator"
         cols[4].text_input("Target", value="Support MA", disabled=True, key=f"rmd_{idx}")
