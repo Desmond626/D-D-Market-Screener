@@ -236,7 +236,6 @@ def check_single_rule(df, rule):
     prev_l = float(s_left.iloc[-2])
 
     if rule["op"] == "Price Support On (Bounce / Touch)":
-        # Price is right above EMA/SMA (within 0.35% above) or low dipped to touch it and closed above
         s_ma = compute_indicator_value(df, rule["right_ind"], rule["right_period"]).dropna()
         if len(s_ma) < 3:
             return False, None
@@ -272,7 +271,6 @@ def check_single_rule(df, rule):
         elif rule["op"] == "Crosses Below":
             return (prev_l >= prev_r and curr_l < curr_r), f"{round(curr_l, 5)} x< {round(curr_r, 5)}"
     return False, None
-
 # ==========================================
 # 4. Multi-Timeframe Custom Rule Builder UI
 # ==========================================
@@ -295,7 +293,6 @@ with c_m1:
 with c_m2:
     custom_tickers = st.text_input("Extra Custom Tickers (comma-separated)", placeholder="e.g., BTC-USD, XAUUSD=X, NVDA")
 
-# Initialize Default Multi-Timeframe Rules (Matching User's Exact Example!)
 if "mtf_rules" not in st.session_state:
     st.session_state.mtf_rules = [
         {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
@@ -318,7 +315,7 @@ IND_OPTIONS = ["Price (Close)", "EMA", "SMA", "RSI", "MACD Line", "MACD Signal",
 TF_OPTIONS = ["15m", "1h", "4h", "1d", "1wk"]
 OP_OPTIONS = [">", "<", "Crosses Above", "Crosses Below", "Price Support On (Bounce / Touch)"]
 
-rules_to_remove = []
+rules_to_remove = list()
 for idx, r in enumerate(st.session_state.mtf_rules):
     with st.container():
         cols = st.columns([1.0, 1.4, 0.9, 1.8, 1.1, 1.4, 0.9, 0.5])
@@ -354,7 +351,6 @@ discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional)", type="pas
 # 5. Multi-Timeframe Data Fetcher & Scanner
 # ==========================================
 def fetch_tf_data(tickers, tf):
-    # Map timeframe to appropriate download period so 200 SMA/EMA has enough bars
     if tf == "15m":
         raw = yf.download(tickers, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False)
         return raw, False
@@ -363,7 +359,7 @@ def fetch_tf_data(tickers, tf):
         return raw, False
     elif tf == "4h":
         raw = yf.download(tickers, period="6mo", interval="1h", group_by="ticker", threads=True, progress=False)
-        return raw, True  # Needs 4h resampling
+        return raw, True
     elif tf == "1d":
         raw = yf.download(tickers, period="2y", interval="1d", group_by="ticker", threads=True, progress=False)
         return raw, False
@@ -380,4 +376,96 @@ def extract_sym_df(raw_data, sym, total_syms, resample_4h=False):
         df_s = raw_data[sym].copy()
     df_s = df_s.dropna(subset=['Close'])
     if resample_4h and not df_s.empty:
-        df_s = df_s.resample("4h").agg({
+        agg_dict = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+        df_s = df_s.resample("4h").agg(agg_dict).dropna()
+    return df_s
+
+target_list = list()
+if active_view == "💱 Forex Pairs Screener":
+    target_list.extend(FOREX_LIST)
+elif active_view == "🪙 Commodities & Metals":
+    target_list.extend(COMMODITY_LIST)
+else:
+    target_list.extend(all_us_tickers[:us_limit])
+
+if custom_tickers.strip():
+    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
+target_list = list(dict.fromkeys(target_list))
+
+if st.button(f"🚀 Run Multi-Timeframe Scan ({len(target_list)} Assets)", type="primary"):
+    if not st.session_state.mtf_rules:
+        st.warning("Please add at least one condition rule above.")
+    else:
+        required_tfs = list(dict.fromkeys([r["tf"] for r in st.session_state.mtf_rules]))
+        tf_data_cache = {}
+        prog = st.progress(0)
+        status = st.empty()
+
+        for idx_tf, tf in enumerate(required_tfs):
+            status.text(f"Fetching {tf} market data for {len(target_list)} assets...")
+            raw, need_4h = fetch_tf_data(target_list, tf)
+            tf_data_cache[tf] = (raw, need_4h)
+            prog.progress((idx_tf + 1) / (len(required_tfs) + 1))
+
+        status.text("Evaluating cross-timeframe rules...")
+        matched_rows = list()
+        for sym in target_list:
+            all_passed = True
+            row_info = {"Ticker": sym}
+
+            for r_idx, rule in enumerate(st.session_state.mtf_rules):
+                tf = rule["tf"]
+                raw_d, need_4h = tf_data_cache[tf]
+                df_sym = extract_sym_df(raw_d, sym, len(target_list), need_4h)
+                if df_sym.empty:
+                    all_passed = False
+                    break
+
+                if "Last Price" not in row_info:
+                    row_info["Last Price"] = round(float(df_sym['Close'].iloc[-1]), 5)
+
+                passed, detail = check_single_rule(df_sym, rule)
+                if not passed:
+                    all_passed = False
+                    break
+                col_label = f"[{tf}] {rule['left_ind']}({rule['left_period']}) {rule['op']}"
+                row_info[col_label] = detail
+
+            if all_passed:
+                matched_rows.append(row_info)
+
+        prog.progress(1.0)
+        status.empty()
+        prog.empty()
+
+        if matched_rows:
+            st.session_state['mtf_results'] = pd.DataFrame(matched_rows)
+            st.success(f"🎉 Found {len(matched_rows)} assets matching ALL {len(st.session_state.mtf_rules)} cross-timeframe rules!")
+        else:
+            st.session_state['mtf_results'] = pd.DataFrame()
+            st.warning("No assets matched all cross-timeframe rules simultaneously.")
+
+if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].empty:
+    st.dataframe(st.session_state['mtf_results'], use_container_width=True)
+    col_a, col_b = st.columns(2)
+    with col_a:
+        csv_data = st.session_state['mtf_results'].to_csv(index=False).encode("utf-8")
+        st.download_button("📥 Download Results (CSV)", data=csv_data, file_name="mtf_screener_results.csv", mime="text/csv")
+    with col_b:
+        if st.button("📨 Send to Discord"):
+            if not discord_webhook:
+                st.warning("Please enter Discord Webhook URL above.")
+            else:
+                lines = [f"🚨 **Multi-Timeframe Screener Alert ({active_view})** - {len(st.session_state['mtf_results'])} matches:"]
+                for _, r in st.session_state['mtf_results'].head(25).iterrows():
+                    lines.append(f"• **{r['Ticker']}** | Price: `{r['Last Price']}`")
+                resp = requests.post(discord_webhook, json={"content": "\n".join(lines)})
+                if resp.status_code in (200, 204):
+                    st.success("✅ Sent to Discord!")
+                else:
+                    st.error(f"❌ Discord Error: {resp.status_code}")
+
+if auto_refresh:
+    time.sleep(60)
+    get_live_csm_data.clear()
+    st.rerun()
