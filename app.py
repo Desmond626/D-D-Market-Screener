@@ -232,7 +232,14 @@ if del_idx:
         st.session_state.mtf_rules.pop(i)
     st.rerun()
 
-discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional)", type="password")
+discord_webhook = st.text_input("🔔 Discord Webhook URL (Required for Auto-Alert)", type="password")
+
+auto_col1, auto_col2 = st.columns([2, 2])
+with auto_col1:
+    auto_scan_5m = st.checkbox("⏱️ Auto-Scan & Push to Discord every 5 mins", value=False)
+with auto_col2:
+    run_manual = st.button(f"🚀 Run Multi-Timeframe Scan ({len(target_list)} Assets)", type="primary")
+
 def fetch_tf_data(tickers, tf):
     p_map = {"15m": ("1mo", "15m", False), "30m": ("1mo", "30m", False), "1h": ("3mo", "1h", False), "4h": ("6mo", "1h", True), "1d": ("2y", "1d", False), "1wk": ("5y", "1wk", False)}
     p, iv, r4 = p_map.get(tf, ("3mo", "1h", False))
@@ -265,39 +272,66 @@ if custom_tickers.strip():
     target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
 target_list = list(dict.fromkeys(target_list))
 
-if st.button(f"🚀 Run Multi-Timeframe Scan ({len(target_list)} Assets)", type="primary"):
+def execute_scan_and_alert(is_auto=False):
     if not st.session_state.mtf_rules:
         st.warning("Please add at least one condition rule above.")
-    else:
-        req_tfs = list(dict.fromkeys([r["tf"] for r in st.session_state.mtf_rules]))
-        tf_cache = {}
-        prog, status = st.progress(0), st.empty()
-        for i, tf in enumerate(req_tfs):
-            status.text(f"Fetching {tf} data for {len(target_list)} assets...")
-            tf_cache[tf] = fetch_tf_data(target_list, tf)
-            prog.progress((i + 1) / (len(req_tfs) + 1))
-        matched = list()
-        for sym in target_list:
-            ok_all, info = True, {"Ticker": sym}
-            for rule in st.session_state.mtf_rules:
-                raw_d, n4h = tf_cache[rule["tf"]]
-                dfs = extract_sym_df(raw_d, sym, n4h)
-                if dfs.empty:
-                    ok_all = False
-                    break
-                if "Last Price" not in info:
-                    info["Last Price"] = round(float(dfs['Close'].iloc[-1]), 5)
-                passed, _ = check_rule(dfs, rule)
-                if not passed:
-                    ok_all = False
-                    break
-            if ok_all:
-                matched.append(info)
-        prog.empty()
-        status.empty()
-        st.session_state['mtf_results'] = pd.DataFrame(matched) if matched else pd.DataFrame()
-        if not matched:
-            st.warning("No assets matched all cross-timeframe rules simultaneously.")
+        return
+    req_tfs = list(dict.fromkeys([r["tf"] for r in st.session_state.mtf_rules]))
+    tf_cache = {}
+    prog, status = st.progress(0), st.empty()
+    for i, tf in enumerate(req_tfs):
+        status.text(f"Fetching {tf} data for {len(target_list)} assets...")
+        tf_cache[tf] = fetch_tf_data(target_list, tf)
+        prog.progress((i + 1) / (len(req_tfs) + 1))
+
+    matched = list()
+    for sym in target_list:
+        ok_all, info = True, {"Ticker": sym}
+        for rule in st.session_state.mtf_rules:
+            raw_d, n4h = tf_cache[rule["tf"]]
+            dfs = extract_sym_df(raw_d, sym, n4h)
+            if dfs.empty:
+                ok_all = False
+                break
+            if "Last Price" not in info:
+                info["Last Price"] = round(float(dfs['Close'].iloc[-1]), 5)
+                info["Bar Time"] = str(dfs.index[-1])
+            passed, _ = check_rule(dfs, rule)
+            if not passed:
+                ok_all = False
+                break
+        if ok_all:
+            matched.append(info)
+
+    prog.empty()
+    status.empty()
+    st.session_state['mtf_results'] = pd.DataFrame(matched) if matched else pd.DataFrame()
+
+    # Auto-push to Discord with anti-spam deduplication per candle bar
+    if is_auto and matched and discord_webhook:
+        if "sent_alerts_log" not in st.session_state:
+            st.session_state["sent_alerts_log"] = set()
+        new_hits = list()
+        for item in matched:
+            alert_key = f"{item['Ticker']}_{item['Bar Time']}"
+            if alert_key not in st.session_state["sent_alerts_log"]:
+                new_hits.append(item)
+                st.session_state["sent_alerts_log"].add(alert_key)
+
+        if new_hits:
+            rules_summary = " | ".join([f"[{r['tf']}] {r['left_ind']}({r['left_period']}) {r['op']}" for r in st.session_state.mtf_rules])
+            lines = [
+                f"🚨 **Auto-Screener Signal ({active_view})**",
+                f"📋 **Rules:** `{rules_summary}`",
+                f"🎯 **New Matches ({len(new_hits)}):**"
+            ]
+            for h in new_hits[:25]:
+                lines.append(f"• **{h['Ticker']}** | Price: `{h['Last Price']}`")
+            requests.post(discord_webhook, json={"content": "\n".join(lines)})
+            st.toast(f"📨 Sent {len(new_hits)} new signals to Discord!")
+
+if run_manual or auto_scan_5m:
+    execute_scan_and_alert(is_auto=auto_scan_5m)
 
 @st.cache_data(ttl=60)
 def get_cached_charts(tickers_tuple, tf):
@@ -306,7 +340,7 @@ def get_cached_charts(tickers_tuple, tf):
 if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].empty:
     res_df = st.session_state['mtf_results']
     matched_tickers = res_df['Ticker'].tolist()
-    st.success(f"🎉 Found {len(matched_tickers)} matching assets!")
+    st.success(f"🎉 Found {len(matched_tickers)} matching assets! (Last updated: {time.strftime('%H:%M:%S')})")
 
     tb1, tb2, tb3 = st.columns([2, 2.5, 1.5])
     chart_tf = tb1.radio("Chart Timeframe", ["15m", "30m", "1h", "4h", "1d"], index=0, horizontal=True)
@@ -315,16 +349,13 @@ if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].emp
 
     ac1, ac2, ac3 = st.columns([1.2, 1.2, 3.6])
     ac1.download_button("📥 Download CSV", data=res_df.to_csv(index=False).encode("utf-8"), file_name="screener_results.csv", mime="text/csv")
-    if ac2.button("📨 Send to Discord"):
+    if ac2.button("📨 Send Now to Discord"):
         if not discord_webhook:
             st.warning("Enter Discord Webhook URL above.")
         else:
-            msg = [f"🚨 **Screener Alert ({active_view})** - {len(res_df)} matches:"] + [f"• **{r['Ticker']}** | Price: `{r['Last Price']}`" for _, r in res_df.head(25).iterrows()]
+            msg = [f"🚨 **Manual Screener Alert ({active_view})** - {len(res_df)} matches:"] + [f"• **{r['Ticker']}** | Price: `{r['Last Price']}`" for _, r in res_df.head(25).iterrows()]
             resp = requests.post(discord_webhook, json={"content": "\n".join(msg)})
-            if resp.status_code in (200, 204):
-                st.success("✅ Sent to Discord!")
-            else:
-                st.error(f"❌ Error: {resp.status_code}")
+            st.success("✅ Sent to Discord!") if resp.status_code in (200, 204) else st.error(f"❌ Error: {resp.status_code}")
     max_charts = ac3.slider("Max Charts to Render", 2, 30, min(12, max(2, len(matched_tickers))))
 
     st.markdown("---")
@@ -355,8 +386,15 @@ if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].emp
                     fig.add_hline(y=lc, line_dash="dot", line_color="#F23645", annotation_text=f"{lc:.5f}")
                     fig.update_layout(title=f"{sym} · {chart_tf} (Last: {last_p})", height=400, xaxis_rangeslider_visible=False, xaxis=dict(type="category", nticks=8, showgrid=True, gridcolor="rgba(255,255,255,0.06)"), yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"), plot_bgcolor="#131722", paper_bgcolor="#131722", font=dict(color="#D1D4DC"), margin=dict(l=10, r=55, t=40, b=20), hovermode="x unified")
                     st.plotly_chart(fig, use_container_width=True, key=f"c_{sym}_{chart_tf}")
+elif run_manual or auto_scan_5m:
+    st.warning(f"No assets matched all rules at {time.strftime('%H:%M:%S')}.")
 
-if auto_refresh:
+if auto_scan_5m:
+    st.info("⏳ Auto-Scan is ACTIVE. Next automatic scan & Discord check in 5 minutes...")
+    time.sleep(300)
+    get_live_csm_data.clear()
+    st.rerun()
+elif auto_refresh:
     time.sleep(60)
     get_live_csm_data.clear()
     st.rerun()
