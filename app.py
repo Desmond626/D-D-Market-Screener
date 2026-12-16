@@ -9,23 +9,20 @@ import time
 st.set_page_config(page_title="Multi-Timeframe Pro Screener", layout="wide")
 
 st.title("📊 Multi-Asset & Multi-Timeframe Pro Screener")
-st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Cross-Timeframe Screener · Interactive TradingView Charts")
+st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Cross-Timeframe Screener · TradingView Charts")
 st.markdown("---")
 
-# ==========================================
-# 1. Asset Lists & SEC All US Stocks Loader
-# ==========================================
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
 
 CURRENCY_COLORS = {
-    "EUR": "#2962FF",  # Blue
-    "USD": "#F23645",  # Red
-    "GBP": "#00BCD4",  # Cyan
-    "JPY": "#E040FB",  # Magenta
-    "AUD": "#FF9800",  # Orange
-    "NZD": "#9C27B0",  # Purple
-    "CAD": "#4CAF50",  # Green
-    "CHF": "#81C784",  # Light Green
+    "EUR": "#2962FF",
+    "USD": "#F23645",
+    "GBP": "#00BCD4",
+    "JPY": "#E040FB",
+    "AUD": "#FF9800",
+    "NZD": "#9C27B0",
+    "CAD": "#4CAF50",
+    "CHF": "#81C784",
 }
 
 STRENGTH_PAIRS = [
@@ -66,9 +63,6 @@ def get_all_us_stocks():
     except Exception:
         return ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK-B", "AVGO", "JPM"]
 
-# ==========================================
-# 2. Live Currency Strength Meter (M15, H1, H4, D1) + Direct Right-Side Labels
-# ==========================================
 def calc_rsi_series(close, period=14):
     delta = close.diff()
     gain = delta.clip(lower=0)
@@ -77,16 +71,14 @@ def calc_rsi_series(close, period=14):
     avg_loss = loss.ewm(alpha=1/period, min_periods=period, adjust=False).mean()
     rs = avg_gain / avg_loss
     return 100 - (100 / (1 + rs))
-
 @st.cache_data(ttl=30)
 def get_live_csm_data():
-    """Compute 0-100 Currency Strength (M15, H1, H4, D1) and historical curves for ALL 4 timeframes."""
     try:
         df_15m = yf.download(STRENGTH_PAIRS, period="5d", interval="15m", group_by="ticker", threads=True, progress=False)
         df_1h = yf.download(STRENGTH_PAIRS, period="2mo", interval="1h", group_by="ticker", threads=True, progress=False)
 
-        tf_scores = {c: {"M15": [], "H1": [], "H4": [], "D1": []} for c in CURRENCIES}
-        hist_curves = {tf: {c: [] for c in CURRENCIES} for tf in ["M15", "H1", "H4", "D1"]}
+        tf_scores = {c: {"M15": list(), "H1": list(), "H4": list(), "D1": list()} for c in CURRENCIES}
+        hist_curves = {tf: {c: list() for c in CURRENCIES} for tf in ["M15", "H1", "H4", "D1"]}
 
         for pair in STRENGTH_PAIRS:
             base, quote = pair[:3], pair[3:6]
@@ -132,7 +124,7 @@ def get_live_csm_data():
                         hist_curves["D1"][base].append(rsi_d1.iloc[-30:])
                         hist_curves["D1"][quote].append(100.0 - rsi_d1.iloc[-30:])
 
-        rows = []
+        rows = list()
         for c in CURRENCIES:
             rows.append({
                 "Currency": c,
@@ -180,11 +172,7 @@ with col_mat:
             else:
                 return "background-color: #b81d38; color: white; font-weight: bold;"
 
-        st.dataframe(
-            df_csm.style.map(style_csm_cells).format("{:.2f}"),
-            use_container_width=True,
-            height=345
-        )
+        st.dataframe(df_csm.style.map(style_csm_cells).format("{:.2f}"), use_container_width=True, height=345)
     else:
         st.info("Loading Strength Matrix...")
 
@@ -202,11 +190,9 @@ with col_chart:
         first_ts = df_active_curve.index[0]
         time_span = last_ts - first_ts
 
-        # Sort currencies by latest score descending to stack clean non-overlapping labels on right
         latest_vals = {c: float(df_active_curve[c].iloc[-1]) for c in CURRENCIES if c in df_active_curve.columns}
         sorted_currs = sorted(latest_vals.items(), key=lambda x: x[1], reverse=True)
 
-        # Space out Y positions slightly if two labels are too close
         label_y_positions = {}
         prev_y = 999.0
         for c, val in sorted_currs:
@@ -235,9 +221,18 @@ with col_chart:
         fig_csm.update_layout(
             height=330,
             margin=dict(l=10, r=95, t=10, b=20),
-# ==========================================
-# 3. Indicator Calculation Library
-# ==========================================
+            xaxis=dict(range=[first_ts, last_ts + time_span * 0.16], showgrid=True, gridcolor="rgba(255,255,255,0.08)"),
+            yaxis=dict(range=[20, 80], showgrid=True, gridcolor="rgba(255,255,255,0.08)"),
+            showlegend=False,
+            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="rgba(0,0,0,0)",
+            hovermode="x unified"
+        )
+        st.plotly_chart(fig_csm, use_container_width=True)
+    else:
+        st.info("Loading Strength Curve...")
+
+st.markdown("---")
 def compute_indicator_value(df, ind_type, period):
     close = df['Close']
     high = df['High']
@@ -283,17 +278,14 @@ def check_single_rule(df, rule):
     s_left = compute_indicator_value(df, rule["left_ind"], rule["left_period"]).dropna()
     if len(s_left) < 3:
         return False, None
-
-    curr_l = float(s_left.iloc[-1])
-    prev_l = float(s_left.iloc[-2])
+    curr_l, prev_l = float(s_left.iloc[-1]), float(s_left.iloc[-2])
 
     if rule["op"] == "Price Support On (Bounce / Touch)":
         s_ma = compute_indicator_value(df, rule["right_ind"], rule["right_period"]).dropna()
         if len(s_ma) < 3:
             return False, None
         ma_val = float(s_ma.iloc[-1])
-        c_close = float(df['Close'].iloc[-1])
-        c_low = float(df['Low'].iloc[-1])
+        c_close, c_low = float(df['Close'].iloc[-1]), float(df['Low'].iloc[-1])
         dist_pct = (c_close - ma_val) / ma_val * 100
         touched_or_near = (c_low <= ma_val * 1.0015 and c_close >= ma_val) or (0.0 <= dist_pct <= 0.35)
         return touched_or_near, round(ma_val, 5)
@@ -312,8 +304,7 @@ def check_single_rule(df, rule):
         s_right = compute_indicator_value(df, rule["right_ind"], rule["right_period"]).dropna()
         if len(s_right) < 3:
             return False, None
-        curr_r = float(s_right.iloc[-1])
-        prev_r = float(s_right.iloc[-2])
+        curr_r, prev_r = float(s_right.iloc[-1]), float(s_right.iloc[-2])
         if rule["op"] == ">":
             return curr_l > curr_r, f"{round(curr_l, 5)} > {round(curr_r, 5)}"
         elif rule["op"] == "<":
@@ -324,9 +315,6 @@ def check_single_rule(df, rule):
             return (prev_l >= prev_r and curr_l < curr_r), f"{round(curr_l, 5)} x< {round(curr_r, 5)}"
     return False, None
 
-# ==========================================
-# 4. Multi-Timeframe Custom Rule Builder UI
-# ==========================================
 st.subheader("🎛️ Multi-Timeframe Custom Indicator Screener (AND Logic)")
 
 active_view = st.radio(
@@ -362,7 +350,7 @@ with btn_col1:
         )
 with btn_col2:
     if st.button("🗑️ Clear All Rules"):
-        st.session_state.mtf_rules = []
+        st.session_state.mtf_rules = list()
 
 IND_OPTIONS = ["Price (Close)", "EMA", "SMA", "RSI", "MACD Line", "MACD Signal", "MACD Hist", "BB Upper", "BB Lower", "ADX"]
 TF_OPTIONS = ["15m", "1h", "4h", "1d", "1wk"]
@@ -399,10 +387,6 @@ if rules_to_remove:
     st.rerun()
 
 discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional)", type="password")
-
-# ==========================================
-# 5. Multi-Timeframe Data Fetcher & Scanner
-# ==========================================
 def fetch_tf_data(tickers, tf):
     if tf == "15m":
         return yf.download(tickers, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False), False
@@ -428,3 +412,157 @@ def extract_sym_df(raw_data, sym, total_syms, resample_4h=False):
         df_s.columns = df_s.columns.get_level_values(0)
     df_s = df_s.dropna(subset=['Close'])
     if resample_4h and not df_s.empty:
+        agg_dict = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+        df_s = df_s.resample("4h").agg(agg_dict).dropna()
+    return df_s
+
+target_list = list()
+if active_view == "💱 Forex Pairs Screener":
+    target_list.extend(FOREX_LIST)
+elif active_view == "🪙 Commodities & Metals":
+    target_list.extend(COMMODITY_LIST)
+else:
+    target_list.extend(all_us_tickers[:us_limit])
+
+if custom_tickers.strip():
+    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
+target_list = list(dict.fromkeys(target_list))
+
+if st.button(f"🚀 Run Multi-Timeframe Scan ({len(target_list)} Assets)", type="primary"):
+    if not st.session_state.mtf_rules:
+        st.warning("Please add at least one condition rule above.")
+    else:
+        required_tfs = list(dict.fromkeys([r["tf"] for r in st.session_state.mtf_rules]))
+        tf_data_cache = {}
+        prog = st.progress(0)
+        status = st.empty()
+
+        for idx_tf, tf in enumerate(required_tfs):
+            status.text(f"Fetching {tf} market data for {len(target_list)} assets...")
+            raw, need_4h = fetch_tf_data(target_list, tf)
+            tf_data_cache[tf] = (raw, need_4h)
+            prog.progress((idx_tf + 1) / (len(required_tfs) + 1))
+
+        status.text("Evaluating cross-timeframe rules...")
+        matched_rows = list()
+        for sym in target_list:
+            all_passed = True
+            row_info = {"Ticker": sym}
+
+            for r_idx, rule in enumerate(st.session_state.mtf_rules):
+                tf = rule["tf"]
+                raw_d, need_4h = tf_data_cache[tf]
+                df_sym = extract_sym_df(raw_d, sym, len(target_list), need_4h)
+                if df_sym.empty:
+                    all_passed = False
+                    break
+
+                if "Last Price" not in row_info:
+                    row_info["Last Price"] = round(float(df_sym['Close'].iloc[-1]), 5)
+
+                passed, detail = check_single_rule(df_sym, rule)
+                if not passed:
+                    all_passed = False
+                    break
+                col_label = f"[{tf}] {rule['left_ind']}({rule['left_period']}) {rule['op']}"
+                row_info[col_label] = detail
+
+            if all_passed:
+                matched_rows.append(row_info)
+
+        prog.progress(1.0)
+        status.empty()
+        prog.empty()
+
+        if matched_rows:
+            st.session_state['mtf_results'] = pd.DataFrame(matched_rows)
+            st.success(f"🎉 Found {len(matched_rows)} assets matching ALL {len(st.session_state.mtf_rules)} cross-timeframe rules!")
+        else:
+            st.session_state['mtf_results'] = pd.DataFrame()
+            st.warning("No assets matched all cross-timeframe rules simultaneously.")
+
+if 'mtf_results' in st.session_state and not st.session_state['mtf_results'].empty:
+    st.dataframe(st.session_state['mtf_results'], use_container_width=True)
+    col_a, col_b = st.columns(2)
+    with col_a:
+        csv_data = st.session_state['mtf_results'].to_csv(index=False).encode("utf-8")
+        st.download_button("📥 Download Results (CSV)", data=csv_data, file_name="mtf_screener_results.csv", mime="text/csv")
+    with col_b:
+        if st.button("📨 Send to Discord"):
+            if not discord_webhook:
+                st.warning("Please enter Discord Webhook URL above.")
+            else:
+                lines = [f"🚨 **Multi-Timeframe Screener Alert ({active_view})** - {len(st.session_state['mtf_results'])} matches:"]
+                for _, r in st.session_state['mtf_results'].head(25).iterrows():
+                    lines.append(f"• **{r['Ticker']}** | Price: `{r['Last Price']}`")
+                resp = requests.post(discord_webhook, json={"content": "\n".join(lines)})
+                if resp.status_code in (200, 204):
+                    st.success("✅ Sent to Discord!")
+                else:
+                    st.error(f"❌ Discord Error: {resp.status_code}")
+
+    st.markdown("---")
+    st.subheader("🕯️ Interactive Candlestick Chart Viewer")
+    chart_c1, chart_c2, chart_c3 = st.columns([1.5, 2, 2.5])
+    with chart_c1:
+        matched_tickers = st.session_state['mtf_results']['Ticker'].tolist()
+        selected_chart_sym = st.selectbox("Select Matched Ticker to View Chart", matched_tickers)
+    with chart_c2:
+        chart_tf = st.radio("Chart Timeframe", ["15m", "30m", "1h", "4h", "1d"], index=0, horizontal=True)
+    with chart_c3:
+        show_mas = st.multiselect("Overlay Moving Averages", ["EMA 18", "EMA 50", "SMA 50", "SMA 200"], default=["EMA 18", "EMA 50", "SMA 200"])
+
+    raw_c, need_4h_c = fetch_tf_data([selected_chart_sym], chart_tf)
+    df_c = extract_sym_df(raw_c, selected_chart_sym, 1, need_4h_c)
+
+    if not df_c.empty:
+        df_plot = df_c.tail(120).copy()
+        fig_candle = go.Figure()
+        fig_candle.add_trace(go.Candlestick(
+            x=df_plot.index,
+            open=df_plot['Open'],
+            high=df_plot['High'],
+            low=df_plot['Low'],
+            close=df_plot['Close'],
+            increasing_line_color="#089981",
+            decreasing_line_color="#F23645",
+            name=selected_chart_sym
+        ))
+
+        ma_styles = {
+            "EMA 18": (df_c['Close'].ewm(span=18, adjust=False).mean(), "#2962FF"),
+            "EMA 50": (df_c['Close'].ewm(span=50, adjust=False).mean(), "#FF9800"),
+            "SMA 50": (df_c['Close'].rolling(50).mean(), "#E040FB"),
+            "SMA 200": (df_c['Close'].rolling(200).mean(), "#FFFFFF"),
+        }
+        for ma_name in show_mas:
+            series_ma, color_ma = ma_styles[ma_name]
+            fig_candle.add_trace(go.Scatter(
+                x=df_plot.index,
+                y=series_ma.reindex(df_plot.index),
+                mode="lines",
+                name=ma_name,
+                line=dict(color=color_ma, width=1.6)
+            ))
+
+        last_close = float(df_plot['Close'].iloc[-1])
+        fig_candle.add_hline(y=last_close, line_dash="dot", line_color="#F23645", annotation_text=f"{last_close:.5f}")
+
+        fig_candle.update_layout(
+            title=f"{selected_chart_sym} · {chart_tf} Candlestick Chart",
+            height=500,
+            xaxis_rangeslider_visible=False,
+            xaxis=dict(type="category", nticks=12, showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
+            yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
+            plot_bgcolor="#131722",
+            paper_bgcolor="#131722",
+            font=dict(color="#D1D4DC"),
+            margin=dict(l=10, r=60, t=40, b=20),
+            hovermode="x unified"
+        )
+        st.plotly_chart(fig_candle, use_container_width=True)
+
+if auto_refresh:
+    time.sleep(60)
+    get_live_csm_data.clear()
+    st.rerun()
