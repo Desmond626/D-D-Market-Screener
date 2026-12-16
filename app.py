@@ -402,14 +402,24 @@ def fetch_tf_data(tickers, tf):
         return yf.download(tickers, period="5y", interval="1wk", group_by="ticker", threads=True, progress=False), False
 
 def extract_sym_df(raw_data, sym, total_syms, resample_4h=False):
-    if total_syms == 1:
-        df_s = raw_data.copy()
+    if raw_data is None or raw_data.empty:
+        return pd.DataFrame()
+    if isinstance(raw_data.columns, pd.MultiIndex):
+        if sym in raw_data.columns.get_level_values(0):
+            df_s = raw_data[sym].copy()
+        elif sym in raw_data.columns.get_level_values(1):
+            df_s = raw_data.xs(sym, axis=1, level=1).copy()
+        else:
+            df_s = raw_data.copy()
+            df_s.columns = df_s.columns.get_level_values(0)
     else:
-        if sym not in raw_data.columns.get_level_values(0):
-            return pd.DataFrame()
-        df_s = raw_data[sym].copy()
+        df_s = raw_data.copy()
+
     if isinstance(df_s.columns, pd.MultiIndex):
         df_s.columns = df_s.columns.get_level_values(0)
+    if 'Close' not in df_s.columns:
+        return pd.DataFrame()
+
     df_s = df_s.dropna(subset=['Close'])
     if resample_4h and not df_s.empty:
         agg_dict = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
