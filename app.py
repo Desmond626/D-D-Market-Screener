@@ -29,7 +29,7 @@ STRENGTH_PAIRS = [
     "AUDJPY=X", "AUDCAD=X", "AUDCHF=X", "AUDNZD=X",
     "NZDJPY=X", "NZDCAD=X", "NZDCHF=X", "CADJPY=X", "CADCHF=X", "CHFJPY=X"
 ]
-FOREX_LIST = STRENGTH_PAIRS + ["USDMYR=X", "SGDMYR=X"]
+FOREX_LIST = STRENGTH_PAIRS[:]
 COMMODITY_LIST = ["GC=F", "SI=F", "CL=F", "BZ=F", "HG=F", "NG=F", "PL=F", "PA=F", "ZC=F", "ZW=F", "ZS=F"]
 
 
@@ -302,12 +302,12 @@ if del_idx:
         st.session_state.mtf_rules.pop(i)
     st.rerun()
 
-discord_webhook = st.text_input("🔔 Discord Webhook URL (Required for Auto-Alert)", type="password")
+discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional Manual/Web Alert)", type="password")
 
 target_list = FOREX_LIST[:] if active_view == "💱 Forex Pairs Screener" else (COMMODITY_LIST[:] if active_view == "🪙 Commodities & Metals" else all_us[:us_limit])
 if custom_tickers.strip():
     target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
-target_list = list(dict.fromkeys(target_list))
+target_list = [t for t in dict.fromkeys(target_list) if "MYR" not in t.upper()]
 
 auto_col1, auto_col2 = st.columns([2, 2])
 with auto_col1:
@@ -395,12 +395,23 @@ def push_visual_report_to_discord(webhook_url, items_to_send, mas_to_show=None):
     if mas_to_show is None:
         mas_to_show = ["EMA 18", "EMA 50", "SMA 200"]
 
+    sig_key = "|".join([f"{x['Ticker']}:{x['Last Price']}" for x in items_to_send[:15]])
+    now_ts = time.time()
+    last_push = st.session_state.get("_last_discord_push", ("", 0.0))
+    if last_push[0] == sig_key and (now_ts - last_push[1]) < 60:
+        return
+    st.session_state["_last_discord_push"] = (sig_key, now_ts)
+
+    lines = [f"• **{x['Ticker']}** | Price: `{x['Last Price']}`" for x in items_to_send[:15]]
+    requests.post(webhook_url, json={"content": "🚨 **Screener Signal (New Matches):**\n" + "\n".join(lines)}, timeout=20)
+    time.sleep(0.5)
+
     try:
         if not df_csm.empty and not df_ac.empty:
             csm_png = build_csm_discord_snapshot(df_csm, df_ac, sel_csm_tf)
-            header_payload = {"content": f"📊 **Currency Strength Meter ({sel_csm_tf})** · New Matches: **{len(items_to_send)}**"}
+            header_payload = {"content": f"📊 **Currency Strength Meter ({sel_csm_tf})** · Matches: **{len(items_to_send)}**"}
             requests.post(webhook_url, data={"payload_json": json.dumps(header_payload)}, files={"file": ("csm_meter.png", csm_png, "image/png")}, timeout=30)
-            time.sleep(0.6)
+            time.sleep(0.7)
     except Exception as e:
         st.error(f"CSM Image Error: {e}")
 
