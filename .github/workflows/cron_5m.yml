@@ -22,7 +22,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install yfinance pandas numpy matplotlib mplfinance requests
+        run: pip install yfinance pandas numpy matplotlib mplfinance six requests
 
       - name: Run market screener bot
         env:
