@@ -249,7 +249,7 @@ def run_bot():
     save_sent_state(set(current_hits.keys()))
 
     print(f"[Scan] matched={list(current_hits.keys())}, new={new_symbols}")
-    if not current_hits:
+    if not new_symbols:
         print("[Info] No new symbols to push.")
         return
 
