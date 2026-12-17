@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 import mplfinance as mpf
 
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK", "").strip()
+AUTO_PUSH_ENABLED = os.environ.get("DISCORD_AUTO_PUSH", "true").strip().lower() in ("1", "true", "yes", "on")
 STATE_FILE = "sent_signals.json"
 
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
@@ -27,14 +28,7 @@ STRENGTH_PAIRS = [
     "AUDJPY=X", "AUDCAD=X", "AUDCHF=X", "AUDNZD=X",
     "NZDJPY=X", "NZDCAD=X", "NZDCHF=X", "CADJPY=X", "CADCHF=X", "CHFJPY=X"
 ]
-PAIRS = [
-    "EURUSD=X", "USDJPY=X", "GBPUSD=X", "AUDUSD=X", "USDCAD=X",
-    "USDCHF=X", "NZDUSD=X", "EURJPY=X", "GBPJPY=X", "EURGBP=X",
-    "AUDJPY=X", "EURAUD=X", "EURCAD=X", "EURCHF=X", "EURNZD=X",
-    "GBPAUD=X", "GBPCAD=X", "GBPCHF=X", "GBPNZD=X", "AUDCAD=X",
-    "AUDCHF=X", "AUDNZD=X", "NZDCAD=X", "NZDCHF=X", "NZDJPY=X",
-    "CADJPY=X", "CADCHF=X", "CHFJPY=X", "GC=F", "CL=F"
-]
+PAIRS = STRENGTH_PAIRS[:]
 
 
 def load_sent_state():
@@ -169,9 +163,10 @@ def build_csm_png(df_mat, df_ac):
 
 def render_15m_png(sym, df_15, last_price):
     df_p = df_15.tail(80).copy()
-    clean_name = sym.replace("=X", "").replace("=F", "")
+    clean_name = sym.replace("=X", "")
     add_plots = []
     ma_defs = {
+        "EMA 6": (df_15["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
         "EMA 18": (df_15["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
         "EMA 50": (df_15["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
         "SMA 200": (df_15["Close"].rolling(200).mean(), "#FFFFFF"),
@@ -206,87 +201,5 @@ def run_bot():
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     print(f"[Run] started at {now_utc}")
 
-    if not WEBHOOK_URL:
-        print("[Error] DISCORD_WEBHOOK is empty.")
-        return
-
-    d15 = yf.download(PAIRS, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False)
-    d1h = yf.download(PAIRS, period="3mo", interval="1h", group_by="ticker", threads=True, progress=False)
-
-    current_hits = {}
-    for sym in PAIRS:
-        try:
-            df15 = d15[sym].dropna(subset=["Close"])
-            df1h = d1h[sym].dropna(subset=["Close"])
-            if len(df15) < 205 or len(df1h) < 205:
-                continue
-
-            c15, l15 = float(df15["Close"].iloc[-1]), float(df15["Low"].iloc[-1])
-            ema50_15 = float(df15["Close"].ewm(span=50, adjust=False).mean().iloc[-1])
-            sma200_15 = float(df15["Close"].rolling(200).mean().iloc[-1])
-
-            ema18_1h = float(df1h["Close"].ewm(span=18, adjust=False).mean().iloc[-1])
-            sma50_1h = float(df1h["Close"].rolling(50).mean().iloc[-1])
-            sma200_1h = float(df1h["Close"].rolling(200).mean().iloc[-1])
-
-            dist_pct = (c15 - ema50_15) / ema50_15 * 100
-            cond_15m_support = (l15 <= ema50_15 * 1.0015 and c15 >= ema50_15) or (0.0 <= dist_pct <= 0.35)
-            cond_15m_trend = ema50_15 > sma200_15
-            cond_1h_trend = ema18_1h > sma50_1h > sma200_1h
-
-            if cond_15m_support and cond_15m_trend and cond_1h_trend:
-                current_hits[sym] = {
-                    "price": c15,
-                    "ema50": ema50_15,
-                    "df15": df15,
-                }
-        except Exception as e:
-            print(f"[Warn] error scanning {sym}: {e}")
-            continue
-
-    prev_sent = load_sent_state()
-    new_symbols = [sym for sym in PAIRS if sym in current_hits and sym not in prev_sent]
-    save_sent_state(set(current_hits.keys()))
-
-    print(f"[Scan] matched={list(current_hits.keys())}, new={new_symbols}")
-    if not new_symbols:
-        print("[Info] No new symbols to push.")
-        return
-
-    lines = [f"• **{s}** | Price: `{current_hits[s]['price']:.5f}` | 15m EMA50: `{current_hits[s]['ema50']:.5f}`" for s in new_symbols]
-    text_msg = "🚨 **5-Min Cloud Screener Signal (New Matches Only):**\n" + "\n".join(lines)
-    send_discord_text(WEBHOOK_URL, text_msg)
-    time.sleep(0.6)
-
-    try:
-        df_mat, df_curve = get_csm_data()
-        if not df_mat.empty and not df_curve.empty:
-            csm_png = build_csm_png(df_mat, df_curve)
-            send_discord_image(
-                WEBHOOK_URL,
-                "csm_meter.png",
-                csm_png,
-                content=f"📊 **Currency Strength Meter (H1)** · New Matches: **{len(new_symbols)}**",
-            )
-            time.sleep(0.7)
-    except Exception as e:
-        print(f"[Warn] CSM image failed: {e}")
-
-    for sym in new_symbols[:15]:
-        clean_name = sym.replace("=X", "").replace("=F", "")
-        info = current_hits[sym]
-        try:
-            png_15 = render_15m_png(sym, info["df15"], info["price"])
-            send_discord_image(
-                WEBHOOK_URL,
-                f"{clean_name}_15m.png",
-                png_15,
-                content=f"🎯 **{clean_name}** (`{sym}`) | Last Price: `{info['price']:.5f}` · Attached: `15m` Chart",
-            )
-            time.sleep(0.7)
-        except Exception as e:
-            print(f"[Warn] 15m chart failed for {sym}: {e}")
-
-
-if __name__ == "__main__":
-    run_bot()
+    if not AUTO_PUSH_ENABLED:
+        print("[Info] DISCORD_AUTO_PUSH is OFF. Skipping Discord push.")
