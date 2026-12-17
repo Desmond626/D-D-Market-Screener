@@ -11,16 +11,24 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           persist-credentials: true
-      - uses: actions/setup-python@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install yfinance pandas numpy matplotlib mplfinance requests
-      - env:
+
+      - name: Install dependencies
+        run: pip install yfinance pandas numpy matplotlib mplfinance requests
+
+      - name: Run market screener bot
+        env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: python auto_bot.py
+
       - name: Commit updated signal state
         run: |
           if [ -f sent_signals.json ]; then
