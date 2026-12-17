@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mplfinance as mpf
 
-WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
+WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK", "").strip()
 STATE_FILE = "sent_signals.json"
 
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
@@ -63,7 +63,7 @@ def get_csm_data():
     df_15m = yf.download(STRENGTH_PAIRS, period="5d", interval="15m", group_by="ticker", threads=True, progress=False)
     df_1h = yf.download(STRENGTH_PAIRS, period="2mo", interval="1h", group_by="ticker", threads=True, progress=False)
     tf_scores = {c: {"M15": [], "H1": [], "H4": [], "D1": []} for c in CURRENCIES}
-    hist_m15 = {c: [] for c in CURRENCIES}
+    hist_h1 = {c: [] for c in CURRENCIES}
 
     for pair in STRENGTH_PAIRS:
         base, quote = pair[:3], pair[3:6]
@@ -71,22 +71,23 @@ def get_csm_data():
             c15 = df_15m[pair]["Close"].dropna()
             if len(c15) > 30:
                 r15 = calc_rsi_series(c15, 14).dropna()
-                if len(r15) >= 48:
+                if len(r15) >= 40:
                     v = float(r15.iloc[-1])
                     tf_scores[base]["M15"].append(v)
                     tf_scores[quote]["M15"].append(100.0 - v)
-                    hist_m15[base].append(r15.iloc[-48:])
-                    hist_m15[quote].append(100.0 - r15.iloc[-48:])
 
         if isinstance(df_1h.columns, pd.MultiIndex) and pair in df_1h.columns.get_level_values(0):
             c1h = df_1h[pair]["Close"].dropna()
-            for tf_name, ser in [("H1", c1h), ("H4", c1h.resample("4h").last().dropna()), ("D1", c1h.resample("1D").last().dropna())]:
+            for tf_name, ser, bars in [("H1", c1h, 48), ("H4", c1h.resample("4h").last().dropna(), 40), ("D1", c1h.resample("1D").last().dropna(), 30)]:
                 if len(ser) > 16:
                     r = calc_rsi_series(ser, 14).dropna()
                     if len(r) >= 20:
                         v = float(r.iloc[-1])
                         tf_scores[base][tf_name].append(v)
                         tf_scores[quote][tf_name].append(100.0 - v)
+                        if tf_name == "H1" and len(r) >= bars:
+                            hist_h1[base].append(r.iloc[-bars:])
+                            hist_h1[quote].append(100.0 - r.iloc[-bars:])
 
     rows = [
         {"Currency": c, **{tf: round(float(np.mean(tf_scores[c][tf])), 2) if tf_scores[c][tf] else 50.0 for tf in ["M15", "H1", "H4", "D1"]}}
@@ -94,15 +95,15 @@ def get_csm_data():
     ]
     df_mat = pd.DataFrame(rows).set_index("Currency")
     df_curve = pd.DataFrame({
-        c: pd.concat(hist_m15[c], axis=1).mean(axis=1).round(2)
-        for c in CURRENCIES if hist_m15[c]
+        c: pd.concat(hist_h1[c], axis=1).mean(axis=1).round(2)
+        for c in CURRENCIES if hist_h1[c]
     }).dropna()
     return df_mat, df_curve
 
 
 def build_csm_png(df_mat, df_ac):
     fig, (ax_tbl, ax_line) = plt.subplots(1, 2, figsize=(12, 4.2), gridspec_kw={"width_ratios": [1, 1.8]}, facecolor="#131722")
-    fig.suptitle("Currency Strength Meter (M15 · H1 · H4 · D1) | Curve: M15", color="white", fontsize=13, fontweight="bold")
+    fig.suptitle("Currency Strength Meter (M15 · H1 · H4 · D1) | Curve: H1", color="white", fontsize=13, fontweight="bold")
 
     ax_tbl.axis("off")
     cell_text = [[idx] + [f"{df_mat.loc[idx, c]:.2f}" for c in ["M15", "H1", "H4", "D1"]] for idx in df_mat.index]
@@ -185,6 +186,7 @@ def render_15m_png(sym, df_15, last_price):
 
 def run_bot():
     if not WEBHOOK_URL:
+        print("DISCORD_WEBHOOK is empty, skip.")
         return
 
     d15 = yf.download(PAIRS, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False)
@@ -221,34 +223,32 @@ def run_bot():
             continue
 
     prev_sent = load_sent_state()
-    current_set = set(current_hits.keys())
-    # 只保留新出现符合条件的产品；如果某个产品脱离条件后再重新进入，也会视为新信号
     new_symbols = [sym for sym in PAIRS if sym in current_hits and sym not in prev_sent]
-
-    # 更新状态为当前符合条件的产品集合（旧产品不再重复推，脱离条件的产品移出）
-    save_sent_state(current_set)
+    save_sent_state(set(current_hits.keys()))
 
     if not new_symbols:
+        print("No new matching symbols.")
         return
 
     lines = [f"• **{s}** | Price: `{current_hits[s]['price']:.5f}` | 15m EMA50: `{current_hits[s]['ema50']:.5f}`" for s in new_symbols]
-    summary_msg = f"🆕 **5-Min New Screener Matches ({len(new_symbols)} New):**\n" + "\n".join(lines)
+    text_msg = "🚨 **5-Min Cloud Screener Signal (New Matches Only):**\n" + "\n".join(lines)
+    requests.post(WEBHOOK_URL, json={"content": text_msg}, timeout=20)
+    time.sleep(0.6)
 
     try:
         df_mat, df_curve = get_csm_data()
         if not df_mat.empty and not df_curve.empty:
             csm_png = build_csm_png(df_mat, df_curve)
+            csm_header = {"content": f"📊 **Currency Strength Meter (H1)** · New Matches: **{len(new_symbols)}**"}
             requests.post(
                 WEBHOOK_URL,
-                data={"payload_json": json.dumps({"content": summary_msg})},
+                data={"payload_json": json.dumps(csm_header)},
                 files={"file": ("csm_meter.png", csm_png, "image/png")},
                 timeout=30,
             )
-        else:
-            requests.post(WEBHOOK_URL, json={"content": summary_msg}, timeout=20)
-        time.sleep(0.7)
-    except Exception:
-        requests.post(WEBHOOK_URL, json={"content": summary_msg}, timeout=20)
+            time.sleep(0.7)
+    except Exception as e:
+        print(f"CSM push failed: {e}")
 
     for sym in new_symbols[:15]:
         clean_name = sym.replace("=X", "").replace("=F", "")
@@ -263,12 +263,9 @@ def run_bot():
                 timeout=30,
             )
             time.sleep(0.7)
-        except Exception:
-            continue
+        except Exception as e:
+            print(f"15m chart push failed for {sym}: {e}")
 
 
 if __name__ == "__main__":
     run_bot()
-```[cite: 2]
-
----
