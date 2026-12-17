@@ -186,9 +186,8 @@ with col_chart:
         st.plotly_chart(build_csm_figure(df_ac), use_container_width=True)
 
 st.markdown("---")
-```[cite: 4]
 
----
+
 def compute_ind(df, ind, period):
     c, h, l = df["Close"], df["High"], df["Low"]
     if ind == "Price (Close)":
@@ -427,9 +426,8 @@ def push_visual_report_to_discord(webhook_url, items_to_send, mas_to_show=None):
             time.sleep(0.7)
         except Exception as e:
             st.error(f"Chart Error ({clean_name}): {e}")
-```[cite: 4]
 
----
+
 def execute_scan_and_alert(is_auto=False):
     if not st.session_state.mtf_rules:
         st.warning("Please add at least one condition rule above.")
@@ -528,6 +526,3 @@ if auto_scan_5m:
 elif auto_refresh:
     time.sleep(60)
     st.rerun()
-```[cite: 4]
-
----
