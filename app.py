@@ -192,10 +192,12 @@ if "active_setup_side" not in st.session_state:
     st.session_state["active_setup_side"] = "LONG"
 if "mtf_rules" not in st.session_state:
     st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_long_rules"]]
+if "feedback_msg" not in st.session_state:
+    st.session_state["feedback_msg"] = "Ready · LONG Setup loaded"
 
 
 def compute_ind(df, ind, period):
-    c, h, l = df["Close"], df["High"], df["Low"]
+    c = df["Close"]
     if ind == "Price (Close)":
         return c
     if ind == "EMA":
@@ -210,7 +212,7 @@ def compute_ind(df, ind, period):
 def check_rule(df, r):
     sl = compute_ind(df, r["left_ind"], r["left_period"]).dropna()
     if len(sl) < 3:
-        return False, None
+        return False
     cl, pl = float(sl.iloc[-1]), float(sl.iloc[-2])
     op = r["op"]
     cc, ch, clo = float(df["Close"].iloc[-1]), float(df["High"].iloc[-1]), float(df["Low"].iloc[-1])
@@ -218,22 +220,20 @@ def check_rule(df, r):
     if op == "Price Support On (Bounce / Touch)":
         sma = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
         if len(sma) < 3:
-            return False, None
+            return False
         mv = float(sma.iloc[-1])
-        ok = (clo <= mv * 1.0015 and cc >= mv) or (0.0 <= (cc - mv) / mv * 100 <= 0.35)
-        return ok, round(mv, 5)
+        return bool((clo <= mv * 1.0015 and cc >= mv) or (0.0 <= (cc - mv) / mv * 100 <= 0.35))
 
     if op == "Previously Tested Support":
         sma = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
         if len(sma) < 10:
-            return False, None
+            return False
         win_l = df["Low"].iloc[-15:-1]
         win_m = sma.reindex(win_l.index).dropna()
         if win_m.empty:
-            return False, None
+            return False
         aligned_l = win_l.reindex(win_m.index)
-        tested = ((aligned_l <= win_m * 1.002) & (df["Close"].reindex(win_m.index) >= win_m * 0.998)).any()
-        return bool(tested), round(float(win_m.iloc[-1]), 5)
+        return bool(((aligned_l <= win_m * 1.002) & (df["Close"].reindex(win_m.index) >= win_m * 0.998)).any())
 
     if op == "Support on EMA 6 / EMA 18":
         e6 = df["Close"].ewm(span=6, adjust=False).mean()
@@ -241,27 +241,25 @@ def check_rule(df, r):
         m6, m18 = float(e6.iloc[-1]), float(e18.iloc[-1])
         ok6 = (clo <= m6 * 1.002 and cc >= m6 * 0.999) or (0.0 <= (cc - m6) / m6 * 100 <= 0.25)
         ok18 = (clo <= m18 * 1.002 and cc >= m18 * 0.999) or (0.0 <= (cc - m18) / m18 * 100 <= 0.25)
-        return bool(ok6 or ok18), f"{round(m6, 5)}/{round(m18, 5)}"
+        return bool(ok6 or ok18)
 
     if op == "Rejected by Resistance":
         sma = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
         if len(sma) < 3:
-            return False, None
+            return False
         mv = float(sma.iloc[-1])
-        ok = (ch >= mv * 0.9985 and cc <= mv * 1.001) or (-0.35 <= (cc - mv) / mv * 100 <= 0.0)
-        return ok, round(mv, 5)
+        return bool((ch >= mv * 0.9985 and cc <= mv * 1.001) or (-0.35 <= (cc - mv) / mv * 100 <= 0.0))
 
     if op == "Previously Tested Resistance":
         sma = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
         if len(sma) < 10:
-            return False, None
+            return False
         win_h = df["High"].iloc[-15:-1]
         win_m = sma.reindex(win_h.index).dropna()
         if win_m.empty:
-            return False, None
+            return False
         aligned_h = win_h.reindex(win_m.index)
-        tested = ((aligned_h >= win_m * 0.998) & (df["Close"].reindex(win_m.index) <= win_m * 1.002)).any()
-        return bool(tested), round(float(win_m.iloc[-1]), 5)
+        return bool(((aligned_h >= win_m * 0.998) & (df["Close"].reindex(win_m.index) <= win_m * 1.002)).any())
 
     if op == "Rejected on EMA 6 / EMA 18":
         e6 = df["Close"].ewm(span=6, adjust=False).mean()
@@ -269,53 +267,65 @@ def check_rule(df, r):
         m6, m18 = float(e6.iloc[-1]), float(e18.iloc[-1])
         ok6 = (ch >= m6 * 0.998 and cc <= m6 * 1.001) or (-0.25 <= (cc - m6) / m6 * 100 <= 0.0)
         ok18 = (ch >= m18 * 0.998 and cc <= m18 * 1.001) or (-0.25 <= (cc - m18) / m18 * 100 <= 0.0)
-        return bool(ok6 or ok18), f"{round(m6, 5)}/{round(m18, 5)}"
+        return bool(ok6 or ok18)
 
     if r["right_mode"] == "Fixed Value":
         t = float(r["fixed_val"])
         ops = {">": cl > t, "<": cl < t, "Crosses Above": pl <= t and cl > t, "Crosses Below": pl >= t and cl < t}
-        return ops.get(op, False), round(cl, 4)
+        return bool(ops.get(op, False))
 
     sr = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
     if len(sr) < 3:
-        return False, None
+        return False
     cr, pr = float(sr.iloc[-1]), float(sr.iloc[-2])
     ops = {">": cl > cr, "<": cl < cr, "Crosses Above": pl <= pr and cl > cr, "Crosses Below": pl >= pr and cl < cr}
-    return ops.get(op, False), f"{round(cl, 5)} vs {round(cr, 5)}"
+    return bool(ops.get(op, False))
 
 
 st.subheader("🎛️ Multi-Timeframe Custom Indicator Screener")
 
 mode_col1, mode_col2, mode_col3, mode_col4 = st.columns([1.4, 1.4, 1.4, 1.4])
 with mode_col1:
-    if st.button("🟢 Load LONG"):
+    if st.button("🟢 Load LONG", use_container_width=True):
         st.session_state["active_setup_side"] = "LONG"
         st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_long_rules"]]
+        st.session_state["feedback_msg"] = f"✅ Loaded LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.toast("🟢 Loaded LONG Setup!", icon="🟢")
         st.rerun()
 with mode_col2:
-    if st.button("🔴 Load SHORT"):
+    if st.button("🔴 Load SHORT", use_container_width=True):
         st.session_state["active_setup_side"] = "SHORT"
         st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_short_rules"]]
+        st.session_state["feedback_msg"] = f"✅ Loaded SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.toast("🔴 Loaded SHORT Setup!", icon="🔴")
         st.rerun()
 with mode_col3:
-    if st.button("💾 Save LONG Setup"):
+    if st.button("💾 Save LONG Setup", use_container_width=True):
         st.session_state["saved_long_rules"] = [dict(x) for x in st.session_state["mtf_rules"]]
-        st.success("Saved current rules to LONG Setup!")
+        st.session_state["active_setup_side"] = "LONG"
+        st.session_state["feedback_msg"] = f"💾 Saved LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.toast("💾 Saved LONG Setup!", icon="💾")
+        st.rerun()
 with mode_col4:
-    if st.button("💾 Save SHORT Setup"):
+    if st.button("💾 Save SHORT Setup", use_container_width=True):
         st.session_state["saved_short_rules"] = [dict(x) for x in st.session_state["mtf_rules"]]
-        st.success("Saved current rules to SHORT Setup!")
+        st.session_state["active_setup_side"] = "SHORT"
+        st.session_state["feedback_msg"] = f"💾 Saved SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.toast("💾 Saved SHORT Setup!", icon="💾")
+        st.rerun()
 
 side_badge = "🟢 LONG" if st.session_state["active_setup_side"] == "LONG" else "🔴 SHORT"
-st.markdown(f"**Current Editing Mode:** `{side_badge}` | **Saved Long Rules:** `{len(st.session_state['saved_long_rules'])}` | **Saved Short Rules:** `{len(st.session_state['saved_short_rules'])}`")
+st.info(f"**Active Mode:** {side_badge}  |  **Saved LONG Rules:** {len(st.session_state['saved_long_rules'])}  |  **Saved SHORT Rules:** {len(st.session_state['saved_short_rules'])}  |  **Last Action:** {st.session_state['feedback_msg']}")
 
 custom_tickers = st.text_input("Extra Forex Tickers (comma-separated)", placeholder="e.g., EURUSD=X, GBPJPY=X")
 
 b1, b2, _ = st.columns([1.2, 1.2, 4])
 if b1.button("➕ Add Condition Rule"):
     st.session_state.mtf_rules.append({"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0})
+    st.session_state["feedback_msg"] = f"➕ Added rule at {time.strftime('%H:%M:%S')}"
 if b2.button("🗑️ Clear All Rules"):
     st.session_state.mtf_rules = list()
+    st.session_state["feedback_msg"] = f"🗑️ Cleared rules at {time.strftime('%H:%M:%S')}"
 
 IND_OPTS = ["Price (Close)", "EMA", "SMA", "RSI"]
 TF_OPTS = ["15m", "1h", "4h", "1d", "1wk"]
@@ -361,6 +371,8 @@ sel_col1, sel_col2, scan_col = st.columns([1.2, 1.2, 2.6])
 run_long_filter = sel_col1.checkbox("LONG", value=True)
 run_short_filter = sel_col2.checkbox("SHORT", value=False)
 run_manual = scan_col.button(f"🚀 Run Scan ({len(target_list)} Forex Pairs)", type="primary")
+
+
 def fetch_tf_data(tickers, tf):
     p_map = {"15m": ("1mo", "15m", False), "30m": ("1mo", "30m", False), "1h": ("3mo", "1h", False), "4h": ("6mo", "1h", True), "1d": ("2y", "1d", False), "1wk": ("5y", "1wk", False)}
     p, iv, r4 = p_map.get(tf, ("3mo", "1h", False))
@@ -390,53 +402,6 @@ def extract_sym_df(raw, sym, resample_4h=False):
     return df_s
 
 
-def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag):
-    df_p = df_c.tail(90).copy()
-    clean_name = sym.replace("=X", "")
-    fig = go.Figure(data=[go.Candlestick(x=df_p.index, open=df_p["Open"], high=df_p["High"], low=df_p["Low"], close=df_p["Close"], increasing_line_color="#089981", decreasing_line_color="#F23645", name=clean_name)])
-    ma_map = {
-        "EMA 6": (df_c["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
-        "EMA 18": (df_c["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
-        "EMA 50": (df_c["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
-        "SMA 200": (df_c["Close"].rolling(200).mean(), "#FFFFFF"),
-    }
-    for m in show_mas:
-        if m in ma_map:
-            fig.add_trace(go.Scatter(x=df_p.index, y=ma_map[m][0].reindex(df_p.index), mode="lines", name=m, line=dict(color=ma_map[m][1], width=1.5)))
-    lc = float(df_p["Close"].iloc[-1])
-    fig.add_hline(y=lc, line_dash="dot", line_color="#F23645", annotation_text=f"{lc:.5f}")
-    fig.update_layout(title=f"[{side_tag}] {clean_name} · {chart_tf} (Last: {last_p})", height=380, xaxis_rangeslider_visible=False, xaxis=dict(type="category", nticks=7, showgrid=True, gridcolor="rgba(255,255,255,0.06)"), yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"), plot_bgcolor="#131722", paper_bgcolor="#131722", font=dict(color="#D1D4DC"), margin=dict(l=10, r=55, t=40, b=20), hovermode="x unified")
-    return fig
-
-
-def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag):
-    df_p = df_c.tail(80).copy()
-    clean_name = sym.replace("=X", "")
-    add_plots = []
-    ma_defs = {
-        "EMA 6": (df_c["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
-        "EMA 18": (df_c["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
-        "EMA 50": (df_c["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
-        "SMA 200": (df_c["Close"].rolling(200).mean(), "#FFFFFF"),
-    }
-    for m in mas_to_show:
-        if m in ma_defs:
-            ser, clr = ma_defs[m]
-            aligned = ser.reindex(df_p.index)
-            if aligned.notna().sum() > 2:
-                add_plots.append(mpf.make_addplot(aligned, color=clr, width=1.2))
-    mc = mpf.make_marketcolors(up="#089981", down="#F23645", edge="inherit", wick="inherit", volume="in")
-    s = mpf.make_mpf_style(base_mpf_style="nightclouds", marketcolors=mc, facecolor="#131722", figcolor="#131722", gridcolor="#2a2e39")
-    buf = io.BytesIO()
-    kwargs = dict(type="candle", style=s, title=f"[{side_tag}] {clean_name} · {tf_label} (Last: {last_p})", ylabel="", figsize=(9, 4.5), tight_layout=True, savefig=dict(fname=buf, dpi=150, facecolor="#131722"))
-    if add_plots:
-        kwargs["addplot"] = add_plots
-    mpf.plot(df_p, **kwargs)
-    plt.close("all")
-    buf.seek(0)
-    return buf.getvalue()
-
-
 def run_side_rules(rules_list, tf_cache):
     if not rules_list:
         return []
@@ -451,36 +416,12 @@ def run_side_rules(rules_list, tf_cache):
                 break
             if "Last Price" not in info:
                 info["Last Price"] = round(float(dfs["Close"].iloc[-1]), 5)
-            passed, _ = check_rule(dfs, rule)
-            if not passed:
+            if not check_rule(dfs, rule):
                 ok_all = False
                 break
         if ok_all:
             out.append(info)
     return out
-
-
-def push_side_discord(webhook_url, side_label, items_to_send, mas_to_show):
-    if not webhook_url or not webhook_url.strip() or not items_to_send:
-        return
-    webhook_url = webhook_url.strip()
-    lines = [f"• **{x['Ticker']}** | Price: `{x['Last Price']}`" for x in items_to_send[:15]]
-    requests.post(webhook_url, json={"content": f"🚨 **[{side_label}] Screener Signal:**\n" + "\n".join(lines)}, timeout=20)
-    time.sleep(0.5)
-    if not df_csm.empty and not df_ac.empty:
-        csm_png = build_csm_discord_snapshot(df_csm, df_ac, sel_csm_tf)
-        requests.post(webhook_url, data={"payload_json": json.dumps({"content": f"📊 **Currency Strength Meter ({sel_csm_tf}) · {side_label}**"})}, files={"file": ("csm_meter.png", csm_png, "image/png")}, timeout=30)
-        time.sleep(0.7)
-    tickers_batch = [x["Ticker"] for x in items_to_send[:15]]
-    raw_15m, _ = fetch_tf_data(tickers_batch, "15m")
-    for item in items_to_send[:15]:
-        sym = item["Ticker"]
-        clean_name = sym.replace("=X", "")
-        df_15 = extract_sym_df(raw_15m, sym, False)
-        if not df_15.empty:
-            png_15 = render_mpf_candle_png(sym, df_15, "15m", item["Last Price"], mas_to_show, side_label)
-            requests.post(webhook_url, data={"payload_json": json.dumps({"content": f"🎯 **[{side_label}] {clean_name}** | Last: `{item['Last Price']}`"})}, files={"file": (f"{clean_name}_15m.png", png_15, "image/png")}, timeout=30)
-            time.sleep(0.7)
 
 
 if run_manual:
@@ -497,9 +438,7 @@ if run_manual:
         for _, rlist in sides_to_run:
             all_tfs.extend([r["tf"] for r in rlist])
         req_tfs = list(dict.fromkeys(all_tfs))
-        tf_cache = {}
-        for tf in req_tfs:
-            tf_cache[tf] = fetch_tf_data(target_list, tf)
+        tf_cache = {tf: fetch_tf_data(target_list, tf) for tf in req_tfs}
 
         st.session_state["scan_results_by_side"] = {
             "LONG": run_side_rules(st.session_state["saved_long_rules"], tf_cache) if run_long_filter else [],
@@ -512,54 +451,37 @@ if res_bundle:
     enabled = res_bundle.get("enabled_sides", [])
     long_items = res_bundle.get("LONG", [])
     short_items = res_bundle.get("SHORT", [])
-
-    st.markdown("---")
-    tb1, tb2 = st.columns([2, 3])
-    chart_tf = tb1.radio("Chart Timeframe", ["15m", "1h", "4h", "1d"], index=0, horizontal=True)
-    show_mas = tb2.multiselect("Moving Averages", ["EMA 6", "EMA 18", "EMA 50", "SMA 200"], default=["EMA 6", "EMA 18", "EMA 50", "SMA 200"])
-
-    if discord_webhook and discord_webhook.strip():
-        if st.button("📨 Push Selected Results (CSM + 15m) to Discord"):
-            if "LONG" in enabled and long_items:
-                push_side_discord(discord_webhook, "LONG", long_items, show_mas)
-            if "SHORT" in enabled and short_items:
-                push_side_discord(discord_webhook, "SHORT", short_items, show_mas)
-            st.success("Sent to Discord!")
-
-    st.markdown("---")
     both_enabled = ("LONG" in enabled) and ("SHORT" in enabled)
 
-    @st.cache_data(ttl=60)
-    def get_cached_charts(tickers_tuple, tf):
-        return fetch_tf_data(list(tickers_tuple), tf)
-
-    def render_side_column(side_name, items):
-        badge_color = "#089981" if side_name == "LONG" else "#F23645"
-        st.markdown(f"<h3 style='color:{badge_color};'>{'🟢' if side_name == 'LONG' else '🔴'} {side_name} RESULTS ({len(items)})</h3>", unsafe_allow_html=True)
-        if not items:
-            st.info(f"No {side_name} matches.")
-            return
-        syms = [x["Ticker"] for x in items[:12]]
-        raw_c, n4h_c = get_cached_charts(tuple(syms), chart_tf)
-        for item in items[:12]:
-            sym = item["Ticker"]
-            df_c = extract_sym_df(raw_c, sym, n4h_c)
-            if not df_c.empty:
-                lp = round(float(df_c["Close"].iloc[-1]), 5)
-                st.plotly_chart(build_candle_fig(sym, df_c, chart_tf, lp, show_mas, side_name), use_container_width=True)
-
+    st.markdown("---")
     if both_enabled:
-        left_col, mid_div, right_col = st.columns([10, 0.15, 10])
-        with left_col:
-            render_side_column("LONG", long_items)
-        with mid_div:
-            st.markdown("<div style='border-left: 2px solid #888; height: 1400px; margin: auto;'></div>", unsafe_allow_html=True)
-        with right_col:
-            render_side_column("SHORT", short_items)
+        c_left, c_div, c_right = st.columns([10, 0.15, 10])
+        with c_left:
+            st.markdown("### 🟢 LONG Matches")
+            if long_items:
+                st.dataframe(pd.DataFrame(long_items), use_container_width=True, hide_index=True)
+            else:
+                st.info("No LONG matches.")
+        with c_div:
+            st.markdown("<div style='border-left: 2px solid #888; height: 220px; margin: auto;'></div>", unsafe_allow_html=True)
+        with c_right:
+            st.markdown("### 🔴 SHORT Matches")
+            if short_items:
+                st.dataframe(pd.DataFrame(short_items), use_container_width=True, hide_index=True)
+            else:
+                st.info("No SHORT matches.")
     elif "LONG" in enabled:
-        render_side_column("LONG", long_items)
+        st.markdown("### 🟢 LONG Matches")
+        if long_items:
+            st.dataframe(pd.DataFrame(long_items), use_container_width=True, hide_index=True)
+        else:
+            st.info("No LONG matches.")
     elif "SHORT" in enabled:
-        render_side_column("SHORT", short_items)
+        st.markdown("### 🔴 SHORT Matches")
+        if short_items:
+            st.dataframe(pd.DataFrame(short_items), use_container_width=True, hide_index=True)
+        else:
+            st.info("No SHORT matches.")
 
 if auto_refresh:
     time.sleep(60)
