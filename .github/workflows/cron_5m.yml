@@ -27,6 +27,7 @@ jobs:
       - name: Run market screener bot
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          DISCORD_AUTO_PUSH: ${{ vars.DISCORD_AUTO_PUSH }}
         run: python auto_bot.py
 
       - name: Commit updated signal state
