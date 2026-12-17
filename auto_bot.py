@@ -2,6 +2,7 @@ import io
 import json
 import os
 import time
+from datetime import datetime, timezone
 import requests
 import numpy as np
 import pandas as pd
@@ -50,6 +51,23 @@ def load_sent_state():
 def save_sent_state(active_symbols):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump({"active_symbols": sorted(list(active_symbols))}, f, indent=2)
+
+
+def send_discord_text(webhook_url, content):
+    resp = requests.post(webhook_url, json={"content": content}, timeout=20)
+    print(f"[Discord Text] status={resp.status_code}")
+    return resp.ok
+
+
+def send_discord_image(webhook_url, filename, png_bytes, content=""):
+    payload = {}
+    if content:
+        payload["content"] = content
+    data = {"payload_json": json.dumps(payload)} if payload else {}
+    files = {"file": (filename, png_bytes, "image/png")}
+    resp = requests.post(webhook_url, data=data, files=files, timeout=30)
+    print(f"[Discord Image] file={filename} status={resp.status_code}")
+    return resp.ok
 
 
 def calc_rsi_series(close, period=14):
@@ -185,8 +203,11 @@ def render_15m_png(sym, df_15, last_price):
 
 
 def run_bot():
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    print(f"[Run] started at {now_utc}")
+
     if not WEBHOOK_URL:
-        print("DISCORD_WEBHOOK is empty, skip.")
+        print("[Error] DISCORD_WEBHOOK is empty.")
         return
 
     d15 = yf.download(PAIRS, period="1mo", interval="15m", group_by="ticker", threads=True, progress=False)
@@ -219,52 +240,52 @@ def run_bot():
                     "ema50": ema50_15,
                     "df15": df15,
                 }
-        except Exception:
+        except Exception as e:
+            print(f"[Warn] error scanning {sym}: {e}")
             continue
 
     prev_sent = load_sent_state()
     new_symbols = [sym for sym in PAIRS if sym in current_hits and sym not in prev_sent]
     save_sent_state(set(current_hits.keys()))
 
+    print(f"[Scan] matched={list(current_hits.keys())}, new={new_symbols}")
     if not new_symbols:
-        print("No new matching symbols.")
+        print("[Info] No new symbols to push.")
         return
 
     lines = [f"• **{s}** | Price: `{current_hits[s]['price']:.5f}` | 15m EMA50: `{current_hits[s]['ema50']:.5f}`" for s in new_symbols]
     text_msg = "🚨 **5-Min Cloud Screener Signal (New Matches Only):**\n" + "\n".join(lines)
-    requests.post(WEBHOOK_URL, json={"content": text_msg}, timeout=20)
+    send_discord_text(WEBHOOK_URL, text_msg)
     time.sleep(0.6)
 
     try:
         df_mat, df_curve = get_csm_data()
         if not df_mat.empty and not df_curve.empty:
             csm_png = build_csm_png(df_mat, df_curve)
-            csm_header = {"content": f"📊 **Currency Strength Meter (H1)** · New Matches: **{len(new_symbols)}**"}
-            requests.post(
+            send_discord_image(
                 WEBHOOK_URL,
-                data={"payload_json": json.dumps(csm_header)},
-                files={"file": ("csm_meter.png", csm_png, "image/png")},
-                timeout=30,
+                "csm_meter.png",
+                csm_png,
+                content=f"📊 **Currency Strength Meter (H1)** · New Matches: **{len(new_symbols)}**",
             )
             time.sleep(0.7)
     except Exception as e:
-        print(f"CSM push failed: {e}")
+        print(f"[Warn] CSM image failed: {e}")
 
     for sym in new_symbols[:15]:
         clean_name = sym.replace("=X", "").replace("=F", "")
         info = current_hits[sym]
         try:
             png_15 = render_15m_png(sym, info["df15"], info["price"])
-            payload = {"content": f"🎯 **{clean_name}** (`{sym}`) | Last Price: `{info['price']:.5f}` · Attached: `15m` Chart"}
-            requests.post(
+            send_discord_image(
                 WEBHOOK_URL,
-                data={"payload_json": json.dumps(payload)},
-                files={"file": (f"{clean_name}_15m.png", png_15, "image/png")},
-                timeout=30,
+                f"{clean_name}_15m.png",
+                png_15,
+                content=f"🎯 **{clean_name}** (`{sym}`) | Last Price: `{info['price']:.5f}` · Attached: `15m` Chart",
             )
             time.sleep(0.7)
         except Exception as e:
-            print(f"15m chart push failed for {sym}: {e}")
+            print(f"[Warn] 15m chart failed for {sym}: {e}")
 
 
 if __name__ == "__main__":
