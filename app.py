@@ -402,6 +402,25 @@ def extract_sym_df(raw, sym, resample_4h=False):
     return df_s
 
 
+def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag):
+    df_p = df_c.tail(90).copy()
+    clean_name = sym.replace("=X", "")
+    fig = go.Figure(data=[go.Candlestick(x=df_p.index, open=df_p["Open"], high=df_p["High"], low=df_p["Low"], close=df_p["Close"], increasing_line_color="#089981", decreasing_line_color="#F23645", name=clean_name)])
+    ma_map = {
+        "EMA 6": (df_c["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
+        "EMA 18": (df_c["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
+        "EMA 50": (df_c["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
+        "SMA 200": (df_c["Close"].rolling(200).mean(), "#FFFFFF"),
+    }
+    for m in show_mas:
+        if m in ma_map:
+            fig.add_trace(go.Scatter(x=df_p.index, y=ma_map[m][0].reindex(df_p.index), mode="lines", name=m, line=dict(color=ma_map[m][1], width=1.5)))
+    lc = float(df_p["Close"].iloc[-1])
+    fig.add_hline(y=lc, line_dash="dot", line_color="#F23645", annotation_text=f"{lc:.5f}")
+    fig.update_layout(title=f"[{side_tag}] {clean_name} · {chart_tf} (Last: {last_p})", height=360, xaxis_rangeslider_visible=False, xaxis=dict(type="category", nticks=7, showgrid=True, gridcolor="rgba(255,255,255,0.06)"), yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"), plot_bgcolor="#131722", paper_bgcolor="#131722", font=dict(color="#D1D4DC"), margin=dict(l=10, r=55, t=40, b=20), hovermode="x unified")
+    return fig
+
+
 def run_side_rules(rules_list, tf_cache):
     if not rules_list:
         return []
@@ -454,34 +473,42 @@ if res_bundle:
     both_enabled = ("LONG" in enabled) and ("SHORT" in enabled)
 
     st.markdown("---")
+    tb1, tb2 = st.columns([2, 3])
+    chart_tf = tb1.radio("Chart Timeframe", ["15m", "1h", "4h", "1d"], index=0, horizontal=True)
+    show_mas = tb2.multiselect("Moving Averages", ["EMA 6", "EMA 18", "EMA 50", "SMA 200"], default=["EMA 6", "EMA 18", "EMA 50", "SMA 200"])
+
+    @st.cache_data(ttl=60)
+    def get_cached_charts(tickers_tuple, tf):
+        return fetch_tf_data(list(tickers_tuple), tf)
+
+    def render_side_charts(side_name, items):
+        badge_color = "#089981" if side_name == "LONG" else "#F23645"
+        st.markdown(f"<h3 style='color:{badge_color};'>{'🟢' if side_name == 'LONG' else '🔴'} {side_name} ({len(items)})</h3>", unsafe_allow_html=True)
+        if not items:
+            st.info(f"No {side_name} charts.")
+            return
+        syms = [x["Ticker"] for x in items[:12]]
+        raw_c, n4h_c = get_cached_charts(tuple(syms), chart_tf)
+        for item in items[:12]:
+            sym = item["Ticker"]
+            df_c = extract_sym_df(raw_c, sym, n4h_c)
+            if not df_c.empty:
+                lp = round(float(df_c["Close"].iloc[-1]), 5)
+                st.plotly_chart(build_candle_fig(sym, df_c, chart_tf, lp, show_mas, side_name), use_container_width=True)
+
+    st.markdown("---")
     if both_enabled:
         c_left, c_div, c_right = st.columns([10, 0.15, 10])
         with c_left:
-            st.markdown("### 🟢 LONG Matches")
-            if long_items:
-                st.dataframe(pd.DataFrame(long_items), use_container_width=True, hide_index=True)
-            else:
-                st.info("No LONG matches.")
+            render_side_charts("LONG", long_items)
         with c_div:
-            st.markdown("<div style='border-left: 2px solid #888; height: 220px; margin: auto;'></div>", unsafe_allow_html=True)
+            st.markdown("<div style='border-left: 2px solid #888; height: 1400px; margin: auto;'></div>", unsafe_allow_html=True)
         with c_right:
-            st.markdown("### 🔴 SHORT Matches")
-            if short_items:
-                st.dataframe(pd.DataFrame(short_items), use_container_width=True, hide_index=True)
-            else:
-                st.info("No SHORT matches.")
+            render_side_charts("SHORT", short_items)
     elif "LONG" in enabled:
-        st.markdown("### 🟢 LONG Matches")
-        if long_items:
-            st.dataframe(pd.DataFrame(long_items), use_container_width=True, hide_index=True)
-        else:
-            st.info("No LONG matches.")
+        render_side_charts("LONG", long_items)
     elif "SHORT" in enabled:
-        st.markdown("### 🔴 SHORT Matches")
-        if short_items:
-            st.dataframe(pd.DataFrame(short_items), use_container_width=True, hide_index=True)
-        else:
-            st.info("No SHORT matches.")
+        render_side_charts("SHORT", short_items)
 
 if auto_refresh:
     time.sleep(60)
