@@ -1,6 +1,8 @@
 import io
 import json
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -12,9 +14,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mplfinance as mpf
 
+MYT_TZ = ZoneInfo("Asia/Kuala_Lumpur")
+
 st.set_page_config(page_title="Forex Multi-Timeframe Screener", layout="wide")
 st.title("📊 Forex Multi-Timeframe Screener")
-st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Long & Short Setup Screener")
+st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Long & Short Setup Screener · Timezone: MYT (UTC+8)")
 st.markdown("---")
 
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
@@ -30,6 +34,25 @@ STRENGTH_PAIRS = [
     "NZDJPY=X", "NZDCAD=X", "NZDCHF=X", "CADJPY=X", "CADCHF=X", "CHFJPY=X"
 ]
 FOREX_LIST = STRENGTH_PAIRS[:]
+
+
+def now_myt() -> datetime:
+    return datetime.now(MYT_TZ)
+
+
+def to_myt_index(idx: pd.Index) -> pd.Index:
+    dt_idx = pd.to_datetime(idx)
+    if getattr(dt_idx, "tz", None) is None:
+        return dt_idx.tz_localize("UTC").tz_convert(MYT_TZ)
+    return dt_idx.tz_convert(MYT_TZ)
+
+
+def to_myt_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty:
+        return df
+    out = df.copy()
+    out.index = to_myt_index(out.index)
+    return out
 
 
 def calc_rsi_series(close, period=14):
@@ -50,7 +73,7 @@ def get_live_csm_data():
         for pair in STRENGTH_PAIRS:
             base, quote = pair[:3], pair[3:6]
             if isinstance(df_15m.columns, pd.MultiIndex) and pair in df_15m.columns.get_level_values(0):
-                c15 = df_15m[pair]["Close"].dropna()
+                c15 = to_myt_df(df_15m[pair])["Close"].dropna()
                 if len(c15) > 30:
                     r15 = calc_rsi_series(c15, 14).dropna()
                     if len(r15) >= 40:
@@ -61,8 +84,12 @@ def get_live_csm_data():
                         hist_curves["M15"][quote].append(100.0 - r15.iloc[-48:])
 
             if isinstance(df_1h.columns, pd.MultiIndex) and pair in df_1h.columns.get_level_values(0):
-                c1h = df_1h[pair]["Close"].dropna()
-                for tf_name, ser, bars in [("H1", c1h, 48), ("H4", c1h.resample("4h").last().dropna(), 40), ("D1", c1h.resample("1D").last().dropna(), 30)]:
+                c1h = to_myt_df(df_1h[pair])["Close"].dropna()
+                for tf_name, ser, bars in [
+                    ("H1", c1h, 48),
+                    ("H4", c1h.resample("4h").last().dropna(), 40),
+                    ("D1", c1h.resample("1D").last().dropna(), 30),
+                ]:
                     if len(ser) > 16:
                         r = calc_rsi_series(ser, 14).dropna()
                         if len(r) >= 20:
@@ -72,32 +99,50 @@ def get_live_csm_data():
                             hist_curves[tf_name][base].append(r.iloc[-bars:])
                             hist_curves[tf_name][quote].append(100.0 - r.iloc[-bars:])
 
-        rows = [{"Currency": c, **{tf: round(np.mean(tf_scores[c][tf]), 2) if tf_scores[c][tf] else 50.0 for tf in ["M15", "H1", "H4", "D1"]}} for c in CURRENCIES]
-        curve_dfs = {tf: pd.DataFrame({c: pd.concat(hist_curves[tf][c], axis=1).mean(axis=1).round(2) for c in CURRENCIES if hist_curves[tf][c]}).dropna() for tf in ["M15", "H1", "H4", "D1"]}
+        rows = [
+            {"Currency": c, **{tf: round(float(np.mean(tf_scores[c][tf])), 2) if tf_scores[c][tf] else 50.0 for tf in ["M15", "H1", "H4", "D1"]}}
+            for c in CURRENCIES
+        ]
+        curve_dfs = {
+            tf: pd.DataFrame({c: pd.concat(hist_curves[tf][c], axis=1).mean(axis=1).round(2) for c in CURRENCIES if hist_curves[tf][c]}).dropna()
+            for tf in ["M15", "H1", "H4", "D1"]
+        }
         return pd.DataFrame(rows).set_index("Currency"), curve_dfs
     except Exception:
         return pd.DataFrame(), {}
 
 
 def build_csm_figure(df_ac):
+    df_plot = to_myt_df(df_ac)
     fig_csm = go.Figure()
-    last_ts, first_ts = df_ac.index[-1], df_ac.index[0]
+    last_ts, first_ts = df_plot.index[-1], df_plot.index[0]
     span = last_ts - first_ts
-    sorted_c = sorted({c: float(df_ac[c].iloc[-1]) for c in CURRENCIES if c in df_ac.columns}.items(), key=lambda x: x[1], reverse=True)
+    sorted_c = sorted({c: float(df_plot[c].iloc[-1]) for c in CURRENCIES if c in df_plot.columns}.items(), key=lambda x: x[1], reverse=True)
     prev_y = 999.0
     for c, val in sorted_c:
         adj_y = min(val, prev_y - 2.6)
         prev_y = adj_y
         clr = CURRENCY_COLORS.get(c, "#FFFFFF")
-        fig_csm.add_trace(go.Scatter(x=df_ac.index, y=df_ac[c], mode="lines", name=f"{c} {val:.2f}", line=dict(color=clr, width=2.2)))
+        fig_csm.add_trace(go.Scatter(x=df_plot.index, y=df_plot[c], mode="lines", name=f"{c} {val:.2f}", line=dict(color=clr, width=2.2)))
         fig_csm.add_annotation(x=last_ts + span * 0.015, y=adj_y, text=f"<b>{c} {val:.2f}</b>", showarrow=False, xanchor="left", font=dict(color=clr, size=12))
-    fig_csm.update_layout(height=330, margin=dict(l=10, r=95, t=10, b=20), xaxis=dict(range=[first_ts, last_ts + span * 0.16], showgrid=True, gridcolor="rgba(255,255,255,0.08)"), yaxis=dict(range=[20, 80], showgrid=True, gridcolor="rgba(255,255,255,0.08)"), showlegend=False, plot_bgcolor="#131722", paper_bgcolor="#131722", font=dict(color="#D1D4DC"), hovermode="x unified")
+    fig_csm.update_layout(
+        height=330,
+        margin=dict(l=10, r=95, t=10, b=20),
+        xaxis=dict(range=[first_ts, last_ts + span * 0.16], showgrid=True, gridcolor="rgba(255,255,255,0.08)"),
+        yaxis=dict(range=[20, 80], showgrid=True, gridcolor="rgba(255,255,255,0.08)"),
+        showlegend=False,
+        plot_bgcolor="#131722",
+        paper_bgcolor="#131722",
+        font=dict(color="#D1D4DC"),
+        hovermode="x unified",
+    )
     return fig_csm
 
 
 def build_csm_discord_snapshot(df_mat, df_ac, tf_label):
+    df_plot = to_myt_df(df_ac)
     fig, (ax_tbl, ax_line) = plt.subplots(1, 2, figsize=(12, 4.2), gridspec_kw={"width_ratios": [1, 1.8]}, facecolor="#131722")
-    fig.suptitle(f"Currency Strength Meter (M15 · H1 · H4 · D1) | Curve: {tf_label}", color="white", fontsize=13, fontweight="bold")
+    fig.suptitle(f"Currency Strength Meter (M15 · H1 · H4 · D1) | Curve: {tf_label} · MYT", color="white", fontsize=13, fontweight="bold")
     ax_tbl.axis("off")
     cell_text = [[idx] + [f"{df_mat.loc[idx, c]:.2f}" for c in ["M15", "H1", "H4", "D1"]] for idx in df_mat.index]
     cell_colors = []
@@ -115,16 +160,16 @@ def build_csm_discord_snapshot(df_mat, df_ac, tf_label):
         cell.set_edgecolor("#2a2e39")
         cell.get_text().set_color("white")
     ax_line.set_facecolor("#131722")
-    x_vals = np.arange(len(df_ac))
-    sorted_c = sorted({c: float(df_ac[c].iloc[-1]) for c in CURRENCIES if c in df_ac.columns}.items(), key=lambda x: x[1], reverse=True)
+    x_vals = np.arange(len(df_plot))
+    sorted_c = sorted({c: float(df_plot[c].iloc[-1]) for c in CURRENCIES if c in df_plot.columns}.items(), key=lambda x: x[1], reverse=True)
     prev_y = 999.0
     for c, val in sorted_c:
         clr = CURRENCY_COLORS.get(c, "#FFFFFF")
-        ax_line.plot(x_vals, df_ac[c].values, color=clr, linewidth=2)
+        ax_line.plot(x_vals, df_plot[c].values, color=clr, linewidth=2)
         adj_y = min(val, prev_y - 2.3)
         prev_y = adj_y
-        ax_line.text(len(df_ac) - 0.5, adj_y, f" {c} {val:.2f}", color=clr, fontsize=9.5, fontweight="bold", va="center")
-    ax_line.set_xlim(0, len(df_ac) + 7)
+        ax_line.text(len(df_plot) - 0.5, adj_y, f" {c} {val:.2f}", color=clr, fontsize=9.5, fontweight="bold", va="center")
+    ax_line.set_xlim(0, len(df_plot) + 7)
     ax_line.set_ylim(20, 80)
     ax_line.grid(True, color="#2a2e39", linestyle="--", linewidth=0.6)
     ax_line.tick_params(colors="#d1d4dc", labelsize=8)
@@ -159,13 +204,14 @@ with col_mat:
 
 with col_chart:
     ch1, ch2 = st.columns([2, 1.5])
-    ch1.markdown("**Currency Relative Strength Curve (0 - 100)**")
+    ch1.markdown("**Currency Relative Strength Curve (0 - 100) · MYT**")
     sel_csm_tf = ch2.radio("Curve TF", ["M15", "H1", "H4", "D1"], index=1, horizontal=True, label_visibility="collapsed")
     df_ac = curve_dfs.get(sel_csm_tf, pd.DataFrame())
     if not df_ac.empty:
         st.plotly_chart(build_csm_figure(df_ac), use_container_width=True)
 
 st.markdown("---")
+
 DEFAULT_LONG_RULES = [
     {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
@@ -200,8 +246,10 @@ if "sent_long_symbols" not in st.session_state:
     st.session_state["sent_long_symbols"] = set()
 if "sent_short_symbols" not in st.session_state:
     st.session_state["sent_short_symbols"] = set()
-if "last_auto_push_ts" not in st.session_state:
-    st.session_state["last_auto_push_ts"] = 0.0
+if "last_slot_5m" not in st.session_state:
+    st.session_state["last_slot_5m"] = ""
+if "last_slot_30m" not in st.session_state:
+    st.session_state["last_slot_30m"] = ""
 
 
 def compute_ind(df, ind, period):
@@ -298,7 +346,7 @@ with mode_col1:
         st.session_state["active_setup_side"] = "LONG"
         st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_long_rules"]]
         st.session_state["rules_version"] += 1
-        st.session_state["feedback_msg"] = f"✅ Loaded LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.session_state["feedback_msg"] = f"✅ Loaded LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
         st.toast("🟢 Loaded LONG Setup!", icon="🟢")
         st.rerun()
 with mode_col2:
@@ -306,21 +354,21 @@ with mode_col2:
         st.session_state["active_setup_side"] = "SHORT"
         st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_short_rules"]]
         st.session_state["rules_version"] += 1
-        st.session_state["feedback_msg"] = f"✅ Loaded SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.session_state["feedback_msg"] = f"✅ Loaded SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
         st.toast("🔴 Loaded SHORT Setup!", icon="🔴")
         st.rerun()
 with mode_col3:
     if st.button("💾 Save LONG Setup", use_container_width=True):
         st.session_state["saved_long_rules"] = [dict(x) for x in st.session_state["mtf_rules"]]
         st.session_state["active_setup_side"] = "LONG"
-        st.session_state["feedback_msg"] = f"💾 Saved LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.session_state["feedback_msg"] = f"💾 Saved LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
         st.toast("💾 Saved LONG Setup!", icon="💾")
         st.rerun()
 with mode_col4:
     if st.button("💾 Save SHORT Setup", use_container_width=True):
         st.session_state["saved_short_rules"] = [dict(x) for x in st.session_state["mtf_rules"]]
         st.session_state["active_setup_side"] = "SHORT"
-        st.session_state["feedback_msg"] = f"💾 Saved SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {time.strftime('%H:%M:%S')}"
+        st.session_state["feedback_msg"] = f"💾 Saved SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
         st.toast("💾 Saved SHORT Setup!", icon="💾")
         st.rerun()
 
@@ -333,12 +381,12 @@ b1, b2, _ = st.columns([1.2, 1.2, 4])
 if b1.button("➕ Add Condition Rule"):
     st.session_state.mtf_rules.append({"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0})
     st.session_state["rules_version"] += 1
-    st.session_state["feedback_msg"] = f"➕ Added rule at {time.strftime('%H:%M:%S')}"
+    st.session_state["feedback_msg"] = f"➕ Added rule at {now_myt().strftime('%H:%M:%S')} MYT"
     st.rerun()
 if b2.button("🗑️ Clear All Rules"):
     st.session_state.mtf_rules = list()
     st.session_state["rules_version"] += 1
-    st.session_state["feedback_msg"] = f"🗑️ Cleared rules at {time.strftime('%H:%M:%S')}"
+    st.session_state["feedback_msg"] = f"🗑️ Cleared rules at {now_myt().strftime('%H:%M:%S')} MYT"
     st.rerun()
 
 IND_OPTS = ["Price (Close)", "EMA", "SMA", "RSI"]
@@ -383,10 +431,11 @@ if custom_tickers.strip():
     target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
 target_list = [t for t in dict.fromkeys(target_list) if "MYR" not in t.upper()]
 
-sel_col1, sel_col2, auto_col, scan_col = st.columns([0.9, 0.9, 2.2, 1.8])
+sel_col1, sel_col2, auto_5m_col, auto_30m_col, scan_col = st.columns([0.75, 0.75, 2.05, 2.05, 1.5])
 run_long_filter = sel_col1.checkbox("LONG", value=True)
 run_short_filter = sel_col2.checkbox("SHORT", value=False)
-auto_discord_5m = auto_col.checkbox("🔔 Send to Discord every 5 min (New Matches Only)", value=False)
+auto_discord_5m = auto_5m_col.checkbox("🔔 Send to Discord every 5 min (New Matches Only)", value=False)
+auto_discord_30m = auto_30m_col.checkbox("🕒 Send to Discord every 30 min (All Matches)", value=False)
 run_manual = scan_col.button(f"🚀 Run Scan ({len(target_list)} Forex Pairs)", type="primary")
 
 
@@ -416,48 +465,64 @@ def extract_sym_df(raw, sym, resample_4h=False):
     df_s = df_s.dropna(subset=["Close"])
     if resample_4h and not df_s.empty:
         df_s = df_s.resample("4h").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
-    return df_s
+    return to_myt_df(df_s)
 
 
 def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag):
-    df_p = df_c.tail(90).copy()
+    df_p = to_myt_df(df_c).tail(90).copy()
     clean_name = sym.replace("=X", "")
-    fig = go.Figure(data=[go.Candlestick(x=df_p.index, open=df_p["Open"], high=df_p["High"], low=df_p["Low"], close=df_p["Close"], increasing_line_color="#089981", decreasing_line_color="#F23645", name=clean_name)])
+    fig = go.Figure(data=[go.Candlestick(
+        x=df_p.index, open=df_p["Open"], high=df_p["High"], low=df_p["Low"], close=df_p["Close"],
+        increasing_line_color="#089981", decreasing_line_color="#F23645", name=clean_name
+    )])
     ma_map = {
-        "EMA 6": (df_c["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
-        "EMA 18": (df_c["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
-        "EMA 50": (df_c["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
-        "SMA 200": (df_c["Close"].rolling(200).mean(), "#FFFFFF"),
+        "EMA 6": (df_p["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
+        "EMA 18": (df_p["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
+        "EMA 50": (df_p["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
+        "SMA 200": (df_p["Close"].rolling(200).mean(), "#FFFFFF"),
     }
     for m in show_mas:
         if m in ma_map:
-            fig.add_trace(go.Scatter(x=df_p.index, y=ma_map[m][0].reindex(df_p.index), mode="lines", name=m, line=dict(color=ma_map[m][1], width=1.5)))
+            fig.add_trace(go.Scatter(x=df_p.index, y=ma_map[m][0], mode="lines", name=m, line=dict(color=ma_map[m][1], width=1.5)))
     lc = float(df_p["Close"].iloc[-1])
     fig.add_hline(y=lc, line_dash="dot", line_color="#F23645", annotation_text=f"{lc:.5f}")
-    fig.update_layout(title=f"[{side_tag}] {clean_name} · {chart_tf} (Last: {last_p})", height=360, xaxis_rangeslider_visible=False, xaxis=dict(type="category", nticks=7, showgrid=True, gridcolor="rgba(255,255,255,0.06)"), yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"), plot_bgcolor="#131722", paper_bgcolor="#131722", font=dict(color="#D1D4DC"), margin=dict(l=10, r=55, t=40, b=20), hovermode="x unified")
+    fig.update_layout(
+        title=f"[{side_tag}] {clean_name} · {chart_tf} (Last: {last_p}) · MYT",
+        height=360,
+        xaxis_rangeslider_visible=False,
+        xaxis=dict(type="category", nticks=7, showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
+        yaxis=dict(side="right", showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
+        plot_bgcolor="#131722",
+        paper_bgcolor="#131722",
+        font=dict(color="#D1D4DC"),
+        margin=dict(l=10, r=55, t=40, b=20),
+        hovermode="x unified",
+    )
     return fig
 
 
 def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag):
-    df_p = df_c.tail(80).copy()
+    df_p = to_myt_df(df_c).tail(80).copy()
     clean_name = sym.replace("=X", "")
     add_plots = []
     ma_defs = {
-        "EMA 6": (df_c["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
-        "EMA 18": (df_c["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
-        "EMA 50": (df_c["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
-        "SMA 200": (df_c["Close"].rolling(200).mean(), "#FFFFFF"),
+        "EMA 6": (df_p["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
+        "EMA 18": (df_p["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
+        "EMA 50": (df_p["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
+        "SMA 200": (df_p["Close"].rolling(200).mean(), "#FFFFFF"),
     }
     for m in mas_to_show:
         if m in ma_defs:
             ser, clr = ma_defs[m]
-            aligned = ser.reindex(df_p.index)
-            if aligned.notna().sum() > 2:
-                add_plots.append(mpf.make_addplot(aligned, color=clr, width=1.2))
+            if ser.notna().sum() > 2:
+                add_plots.append(mpf.make_addplot(ser, color=clr, width=1.2))
     mc = mpf.make_marketcolors(up="#089981", down="#F23645", edge="inherit", wick="inherit", volume="in")
     s = mpf.make_mpf_style(base_mpf_style="nightclouds", marketcolors=mc, facecolor="#131722", figcolor="#131722", gridcolor="#2a2e39")
     buf = io.BytesIO()
-    kwargs = dict(type="candle", style=s, title=f"[{side_tag}] {clean_name} · {tf_label} (Last: {last_p})", ylabel="", figsize=(9, 4.5), tight_layout=True, savefig=dict(fname=buf, dpi=150, facecolor="#131722"))
+    kwargs = dict(
+        type="candle", style=s, title=f"[{side_tag}] {clean_name} · {tf_label} (Last: {last_p}) · MYT",
+        ylabel="", figsize=(9, 4.5), tight_layout=True, savefig=dict(fname=buf, dpi=150, facecolor="#131722")
+    )
     if add_plots:
         kwargs["addplot"] = add_plots
     mpf.plot(df_p, **kwargs)
@@ -466,26 +531,40 @@ def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag):
     return buf.getvalue()
 
 
-def push_new_matches_discord(webhook_url, side_label, new_items):
-    if not webhook_url or not webhook_url.strip() or not new_items:
+def push_discord_matches(webhook_url, side_label, items, mode_label, slot_str):
+    if not webhook_url or not webhook_url.strip() or not items:
         return
     webhook_url = webhook_url.strip()
-    lines = [f"• **{x['Ticker']}** | Price: `{x['Last Price']}`" for x in new_items[:15]]
-    requests.post(webhook_url, json={"content": f"🚨 **[{side_label}] 5-Min New Matches Only:**\n" + "\n".join(lines)}, timeout=20)
+    lines = [f"• **{x['Ticker']}** | Price: `{x['Last Price']}`" for x in items[:15]]
+    requests.post(
+        webhook_url,
+        json={"content": f"🚨 **[{side_label}] {mode_label} ({slot_str} MYT):**\n" + "\n".join(lines)},
+        timeout=20,
+    )
     time.sleep(0.5)
     if not df_csm.empty and not df_ac.empty:
         csm_png = build_csm_discord_snapshot(df_csm, df_ac, sel_csm_tf)
-        requests.post(webhook_url, data={"payload_json": json.dumps({"content": f"📊 **Currency Strength Meter ({sel_csm_tf}) · {side_label}**"})}, files={"file": ("csm_meter.png", csm_png, "image/png")}, timeout=30)
+        requests.post(
+            webhook_url,
+            data={"payload_json": json.dumps({"content": f"📊 **Currency Strength Meter ({sel_csm_tf}) · {side_label} · {slot_str} MYT**"})},
+            files={"file": ("csm_meter.png", csm_png, "image/png")},
+            timeout=30,
+        )
         time.sleep(0.7)
-    tickers_batch = [x["Ticker"] for x in new_items[:15]]
+    tickers_batch = [x["Ticker"] for x in items[:15]]
     raw_15m, _ = fetch_tf_data(tickers_batch, "15m")
-    for item in new_items[:15]:
+    for item in items[:15]:
         sym = item["Ticker"]
         clean_name = sym.replace("=X", "")
         df_15 = extract_sym_df(raw_15m, sym, False)
         if not df_15.empty:
             png_15 = render_mpf_candle_png(sym, df_15, "15m", item["Last Price"], ["EMA 6", "EMA 18", "EMA 50", "SMA 200"], side_label)
-            requests.post(webhook_url, data={"payload_json": json.dumps({"content": f"🎯 **[{side_label}] {clean_name}** | Last: `{item['Last Price']}`"})}, files={"file": (f"{clean_name}_15m.png", png_15, "image/png")}, timeout=30)
+            requests.post(
+                webhook_url,
+                data={"payload_json": json.dumps({"content": f"🎯 **[{side_label}] {clean_name}** | Last: `{item['Last Price']}` · {slot_str} MYT"})},
+                files={"file": (f"{clean_name}_15m.png", png_15, "image/png")},
+                timeout=30,
+            )
             time.sleep(0.7)
 
 
@@ -511,10 +590,14 @@ def run_side_rules(rules_list, tf_cache):
     return out
 
 
-now_ts = time.time()
-should_auto_run = auto_discord_5m and discord_webhook.strip() and (now_ts - st.session_state["last_auto_push_ts"] >= 300)
+current_myt = now_myt()
+slot_5m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 5) * 5:02d}"
+slot_30m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 30) * 30:02d}"
 
-if run_manual or should_auto_run:
+due_30m = bool(auto_discord_30m and discord_webhook.strip() and slot_30m != st.session_state["last_slot_30m"])
+due_5m = bool(auto_discord_5m and discord_webhook.strip() and slot_5m != st.session_state["last_slot_5m"])
+
+if run_manual or due_30m or due_5m:
     sides_to_run = []
     if run_long_filter:
         sides_to_run.append(("LONG", st.session_state["saved_long_rules"]))
@@ -540,18 +623,28 @@ if run_manual or should_auto_run:
             "enabled_sides": [s for s, _ in sides_to_run],
         }
 
-        if auto_discord_5m and discord_webhook.strip():
-            st.session_state["last_auto_push_ts"] = now_ts
-            cur_long_syms = {x["Ticker"] for x in long_res}
-            cur_short_syms = {x["Ticker"] for x in short_res}
+        cur_long_syms = {x["Ticker"] for x in long_res}
+        cur_short_syms = {x["Ticker"] for x in short_res}
+
+        if due_30m:
+            st.session_state["last_slot_30m"] = slot_30m
+            st.session_state["last_slot_5m"] = slot_5m
+            st.session_state["sent_long_symbols"] = cur_long_syms
+            st.session_state["sent_short_symbols"] = cur_short_syms
+            if run_long_filter and long_res:
+                push_discord_matches(discord_webhook, "LONG", long_res, "30-Min All Matches", slot_30m)
+            if run_short_filter and short_res:
+                push_discord_matches(discord_webhook, "SHORT", short_res, "30-Min All Matches", slot_30m)
+        elif due_5m:
+            st.session_state["last_slot_5m"] = slot_5m
             new_long = [x for x in long_res if x["Ticker"] not in st.session_state["sent_long_symbols"]]
             new_short = [x for x in short_res if x["Ticker"] not in st.session_state["sent_short_symbols"]]
             st.session_state["sent_long_symbols"] = cur_long_syms
             st.session_state["sent_short_symbols"] = cur_short_syms
-            if new_long:
-                push_new_matches_discord(discord_webhook, "LONG", new_long)
-            if new_short:
-                push_new_matches_discord(discord_webhook, "SHORT", new_short)
+            if run_long_filter and new_long:
+                push_discord_matches(discord_webhook, "LONG", new_long, "5-Min New Matches Only", slot_5m)
+            if run_short_filter and new_short:
+                push_discord_matches(discord_webhook, "SHORT", new_short, "5-Min New Matches Only", slot_5m)
 
 res_bundle = st.session_state.get("scan_results_by_side")
 if res_bundle:
@@ -598,8 +691,12 @@ if res_bundle:
     elif "SHORT" in enabled:
         render_side_charts("SHORT", short_items)
 
-if auto_discord_5m:
-    time.sleep(300)
+if auto_discord_5m or auto_discord_30m:
+    cur = now_myt()
+    next_min = ((cur.minute // 5) + 1) * 5
+    next_run = cur.replace(minute=0, second=1, microsecond=0) + pd.Timedelta(minutes=next_min)
+    sleep_sec = max(5.0, min(300.0, (next_run - cur).total_seconds()))
+    time.sleep(sleep_sec)
     st.rerun()
 elif auto_refresh:
     time.sleep(60)
