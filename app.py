@@ -75,6 +75,8 @@ FOREX_LIST = STRENGTH_PAIRS[:]
 
 IND_OPTS = ["Price (Close)", "EMA", "SMA", "RSI"]
 TF_OPTS = ["15m", "30m", "1h", "4h", "1d", "1wk"]
+CHART_TF_OPTS = ["15m", "30m", "1h", "4h", "1d"]
+MA_OPTS = ["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"]
 OP_OPTS = [
     ">", "<", "Crosses Above", "Crosses Below",
     "Price Support On (Bounce / Touch)", "Previously Tested Support",
@@ -463,7 +465,7 @@ def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag, sc
         "EMA 50": (df_p["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
         "SMA 200": (df_p["Close"].rolling(200).mean(), "#FFFFFF"),
     }
-    for m in mas_to_show:
+    for m in (mas_to_show or []):
         if m in ma_defs:
             ser, clr = ma_defs[m]
             if ser.notna().sum() > 2:
@@ -483,14 +485,17 @@ def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag, sc
     return buf.getvalue()
 
 
-def push_discord_matches(webhook_url, screener_num, side_label, items, mode_label, slot_str):
+def push_discord_matches(webhook_url, screener_num, side_label, items, mode_label, slot_str, chart_tf="15m", mas_to_show=None):
     if not webhook_url or not webhook_url.strip() or not items:
         return
     webhook_url = webhook_url.strip()
+    chart_tf = chart_tf if chart_tf in CHART_TF_OPTS else "15m"
+    mas_to_show = mas_to_show if mas_to_show is not None else MA_OPTS
+
     lines = [f"• **{x['Ticker']}** | Price: `{x['Last Price']}`" for x in items[:15]]
     requests.post(
         webhook_url,
-        json={"content": f"🚨 **[Screener-{screener_num} · {side_label}] {mode_label} ({slot_str} MYT):**\n" + "\n".join(lines)},
+        json={"content": f"🚨 **[Screener-{screener_num} · {side_label}] {mode_label} ({slot_str} MYT) · Chart: `{chart_tf}`:**\n" + "\n".join(lines)},
         timeout=20,
     )
     time.sleep(0.5)
@@ -504,17 +509,18 @@ def push_discord_matches(webhook_url, screener_num, side_label, items, mode_labe
         )
         time.sleep(0.7)
     tickers_batch = [x["Ticker"] for x in items[:15]]
-    raw_15m, _ = fetch_tf_data(tickers_batch, "15m")
+    raw_chart, n4h_chart = fetch_tf_data(tickers_batch, chart_tf)
     for item in items[:15]:
         sym = item["Ticker"]
         clean_name = sym.replace("=X", "")
-        df_15 = extract_sym_df(raw_15m, sym, False)
-        if not df_15.empty:
-            png_15 = render_mpf_candle_png(sym, df_15, "15m", item["Last Price"], ["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"], side_label, screener_num)
+        df_chart = extract_sym_df(raw_chart, sym, n4h_chart)
+        if not df_chart.empty:
+            lp = round(float(df_chart["Close"].iloc[-1]), 5)
+            png_chart = render_mpf_candle_png(sym, df_chart, chart_tf, lp, mas_to_show, side_label, screener_num)
             requests.post(
                 webhook_url,
-                data={"payload_json": json.dumps({"content": f"🎯 **[S{screener_num}·{side_label}] {clean_name}** | Last: `{item['Last Price']}` · {slot_str} MYT"})},
-                files={"file": (f"{clean_name}_15m.png", png_15, "image/png")},
+                data={"payload_json": json.dumps({"content": f"🎯 **[S{screener_num}·{side_label}] {clean_name}** | Last: `{lp}` · `{chart_tf}` · {slot_str} MYT"})},
+                files={"file": (f"{clean_name}_{chart_tf}.png", png_chart, "image/png")},
                 timeout=30,
             )
             time.sleep(0.7)
@@ -686,6 +692,11 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
         auto_discord_30m = auto_30m_col.checkbox("🕒 Send to Discord every 30 min (All Matches)", value=False, key=f"{prefix}_auto_30m")
         run_manual = scan_col.button(f"🚀 Run Scan ({len(target_list)} Forex Pairs)", type="primary", key=f"{prefix}_run_scan")
 
+        selected_chart_tf = st.session_state.get(f"{prefix}_chart_tf", "15m")
+        if selected_chart_tf not in CHART_TF_OPTS:
+            selected_chart_tf = "15m"
+        selected_mas = st.session_state.get(f"{prefix}_mas", MA_OPTS)
+
         due_30m = bool(auto_discord_30m and discord_webhook.strip() and slot_30m != st.session_state[f"{prefix}_slot_30m"])
         due_5m = bool(auto_discord_5m and discord_webhook.strip() and slot_5m != st.session_state[f"{prefix}_slot_5m"])
 
@@ -725,9 +736,9 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
                     st.session_state[f"{prefix}_sent_long"] = cur_long_syms
                     st.session_state[f"{prefix}_sent_short"] = cur_short_syms
                     if run_long_filter and long_res:
-                        push_discord_matches(discord_webhook, screener_num, "LONG", long_res, "30-Min All Matches", slot_30m)
+                        push_discord_matches(discord_webhook, screener_num, "LONG", long_res, "30-Min All Matches", slot_30m, selected_chart_tf, selected_mas)
                     if run_short_filter and short_res:
-                        push_discord_matches(discord_webhook, screener_num, "SHORT", short_res, "30-Min All Matches", slot_30m)
+                        push_discord_matches(discord_webhook, screener_num, "SHORT", short_res, "30-Min All Matches", slot_30m, selected_chart_tf, selected_mas)
                 elif due_5m:
                     st.session_state[f"{prefix}_slot_5m"] = slot_5m
                     new_long = [x for x in long_res if x["Ticker"] not in st.session_state[f"{prefix}_sent_long"]]
@@ -735,9 +746,9 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
                     st.session_state[f"{prefix}_sent_long"] = cur_long_syms
                     st.session_state[f"{prefix}_sent_short"] = cur_short_syms
                     if run_long_filter and new_long:
-                        push_discord_matches(discord_webhook, screener_num, "LONG", new_long, "5-Min New Matches Only", slot_5m)
+                        push_discord_matches(discord_webhook, screener_num, "LONG", new_long, "5-Min New Matches Only", slot_5m, selected_chart_tf, selected_mas)
                     if run_short_filter and new_short:
-                        push_discord_matches(discord_webhook, screener_num, "SHORT", new_short, "5-Min New Matches Only", slot_5m)
+                        push_discord_matches(discord_webhook, screener_num, "SHORT", new_short, "5-Min New Matches Only", slot_5m, selected_chart_tf, selected_mas)
 
         res_bundle = st.session_state.get(f"{prefix}_results")
         if res_bundle:
@@ -748,11 +759,11 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
 
             st.markdown("---")
             tb1, tb2 = st.columns([2, 3])
-            chart_tf = tb1.radio("Chart Timeframe", ["15m", "30m", "1h", "4h", "1d"], index=0, horizontal=True, key=f"{prefix}_chart_tf")
+            chart_tf = tb1.radio("Chart Timeframe", CHART_TF_OPTS, index=CHART_TF_OPTS.index(selected_chart_tf), horizontal=True, key=f"{prefix}_chart_tf")
             show_mas = tb2.multiselect(
                 "Moving Averages",
-                ["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"],
-                default=["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"],
+                MA_OPTS,
+                default=[m for m in selected_mas if m in MA_OPTS],
                 key=f"{prefix}_mas",
             )
 
