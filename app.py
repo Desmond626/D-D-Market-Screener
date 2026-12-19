@@ -17,8 +17,46 @@ import mplfinance as mpf
 MYT_TZ = ZoneInfo("Asia/Kuala_Lumpur")
 
 st.set_page_config(page_title="Forex Multi-Timeframe Screener", layout="wide")
+
+st.markdown(
+    """
+    <style>
+    .screener-banner-1 {
+        background: linear-gradient(90deg, rgba(13, 122, 95, 0.22), rgba(24, 34, 48, 0.65));
+        border-left: 5px solid #089981;
+        padding: 10px 14px;
+        border-radius: 8px;
+        margin-bottom: 10px;
+    }
+    .screener-banner-2 {
+        background: linear-gradient(90deg, rgba(41, 98, 255, 0.22), rgba(24, 28, 48, 0.65));
+        border-left: 5px solid #448AFF;
+        padding: 10px 14px;
+        border-radius: 8px;
+        margin-bottom: 10px;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-1) {
+        background-color: rgba(16, 28, 32, 0.72);
+        border: 1.5px solid rgba(8, 153, 129, 0.55) !important;
+        border-radius: 14px !important;
+        padding: 14px 16px 18px 16px !important;
+        margin-bottom: 24px !important;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-2) {
+        background-color: rgba(20, 24, 42, 0.76);
+        border: 1.5px solid rgba(68, 138, 255, 0.58) !important;
+        border-radius: 14px !important;
+        padding: 14px 16px 18px 16px !important;
+        margin-top: 12px !important;
+        margin-bottom: 24px !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.title("📊 Forex Multi-Timeframe Screener")
-st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Long & Short Setup Screener · Timezone: MYT (UTC+8)")
+st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Dual Long & Short Setup Screeners · Timezone: MYT (UTC+8)")
 st.markdown("---")
 
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
@@ -34,6 +72,48 @@ STRENGTH_PAIRS = [
     "NZDJPY=X", "NZDCAD=X", "NZDCHF=X", "CADJPY=X", "CADCHF=X", "CHFJPY=X"
 ]
 FOREX_LIST = STRENGTH_PAIRS[:]
+
+IND_OPTS = ["Price (Close)", "EMA", "SMA", "RSI"]
+TF_OPTS = ["15m", "1h", "4h", "1d", "1wk"]
+OP_OPTS = [
+    ">", "<", "Crosses Above", "Crosses Below",
+    "Price Support On (Bounce / Touch)", "Previously Tested Support",
+    "Support on EMA 6 / EMA 18", "Support on EMA 20",
+    "Rejected by Resistance", "Previously Tested Resistance",
+    "Rejected on EMA 6 / EMA 18", "Rejected on EMA 20"
+]
+LEVEL_TARGET_OPS = {
+    "Price Support On (Bounce / Touch)", "Previously Tested Support",
+    "Support on EMA 6 / EMA 18", "Support on EMA 20",
+    "Rejected by Resistance", "Previously Tested Resistance",
+    "Rejected on EMA 6 / EMA 18", "Rejected on EMA 20"
+}
+
+DEFAULT_LONG_RULES_1 = [
+    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Previously Tested Support", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 6, "fixed_val": 0.0},
+]
+
+DEFAULT_SHORT_RULES_1 = [
+    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected by Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Previously Tested Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": "<", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 6, "fixed_val": 0.0},
+]
+
+DEFAULT_LONG_RULES_2 = [
+    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0},
+]
+
+DEFAULT_SHORT_RULES_2 = [
+    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0},
+]
 
 
 def now_myt() -> datetime:
@@ -212,45 +292,6 @@ with col_chart:
 
 st.markdown("---")
 
-DEFAULT_LONG_RULES = [
-    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
-    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
-    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Previously Tested Support", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
-    {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
-    {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
-    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 6, "fixed_val": 0.0},
-]
-
-DEFAULT_SHORT_RULES = [
-    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
-    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected by Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
-    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Previously Tested Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
-    {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": "<", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
-    {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
-    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 6, "fixed_val": 0.0},
-]
-
-if "saved_long_rules" not in st.session_state:
-    st.session_state["saved_long_rules"] = [dict(x) for x in DEFAULT_LONG_RULES]
-if "saved_short_rules" not in st.session_state:
-    st.session_state["saved_short_rules"] = [dict(x) for x in DEFAULT_SHORT_RULES]
-if "active_setup_side" not in st.session_state:
-    st.session_state["active_setup_side"] = "LONG"
-if "mtf_rules" not in st.session_state:
-    st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_long_rules"]]
-if "rules_version" not in st.session_state:
-    st.session_state["rules_version"] = 0
-if "feedback_msg" not in st.session_state:
-    st.session_state["feedback_msg"] = "Ready · LONG Setup loaded"
-if "sent_long_symbols" not in st.session_state:
-    st.session_state["sent_long_symbols"] = set()
-if "sent_short_symbols" not in st.session_state:
-    st.session_state["sent_short_symbols"] = set()
-if "last_slot_5m" not in st.session_state:
-    st.session_state["last_slot_5m"] = ""
-if "last_slot_30m" not in st.session_state:
-    st.session_state["last_slot_30m"] = ""
-
 
 def compute_ind(df, ind, period):
     c = df["Close"]
@@ -299,6 +340,11 @@ def check_rule(df, r):
         ok18 = (clo <= m18 * 1.002 and cc >= m18 * 0.999) or (0.0 <= (cc - m18) / m18 * 100 <= 0.25)
         return bool(ok6 or ok18)
 
+    if op == "Support on EMA 20":
+        e20 = df["Close"].ewm(span=20, adjust=False).mean()
+        m20 = float(e20.iloc[-1])
+        return bool((clo <= m20 * 1.002 and cc >= m20 * 0.999) or (0.0 <= (cc - m20) / m20 * 100 <= 0.25))
+
     if op == "Rejected by Resistance":
         sma = compute_ind(df, r["right_ind"], r["right_period"]).dropna()
         if len(sma) < 3:
@@ -325,6 +371,11 @@ def check_rule(df, r):
         ok18 = (ch >= m18 * 0.998 and cc <= m18 * 1.001) or (-0.25 <= (cc - m18) / m18 * 100 <= 0.0)
         return bool(ok6 or ok18)
 
+    if op == "Rejected on EMA 20":
+        e20 = df["Close"].ewm(span=20, adjust=False).mean()
+        m20 = float(e20.iloc[-1])
+        return bool((ch >= m20 * 0.998 and cc <= m20 * 1.001) or (-0.25 <= (cc - m20) / m20 * 100 <= 0.0))
+
     if r["right_mode"] == "Fixed Value":
         t = float(r["fixed_val"])
         ops = {">": cl > t, "<": cl < t, "Crosses Above": pl <= t and cl > t, "Crosses Below": pl >= t and cl < t}
@@ -336,107 +387,6 @@ def check_rule(df, r):
     cr, pr = float(sr.iloc[-1]), float(sr.iloc[-2])
     ops = {">": cl > cr, "<": cl < cr, "Crosses Above": pl <= pr and cl > cr, "Crosses Below": pl >= pr and cl < cr}
     return bool(ops.get(op, False))
-
-
-st.subheader("🎛️ Multi-Timeframe Custom Indicator Screener")
-
-mode_col1, mode_col2, mode_col3, mode_col4 = st.columns([1.4, 1.4, 1.4, 1.4])
-with mode_col1:
-    if st.button("🟢 Load LONG", use_container_width=True):
-        st.session_state["active_setup_side"] = "LONG"
-        st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_long_rules"]]
-        st.session_state["rules_version"] += 1
-        st.session_state["feedback_msg"] = f"✅ Loaded LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
-        st.toast("🟢 Loaded LONG Setup!", icon="🟢")
-        st.rerun()
-with mode_col2:
-    if st.button("🔴 Load SHORT", use_container_width=True):
-        st.session_state["active_setup_side"] = "SHORT"
-        st.session_state["mtf_rules"] = [dict(x) for x in st.session_state["saved_short_rules"]]
-        st.session_state["rules_version"] += 1
-        st.session_state["feedback_msg"] = f"✅ Loaded SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
-        st.toast("🔴 Loaded SHORT Setup!", icon="🔴")
-        st.rerun()
-with mode_col3:
-    if st.button("💾 Save LONG Setup", use_container_width=True):
-        st.session_state["saved_long_rules"] = [dict(x) for x in st.session_state["mtf_rules"]]
-        st.session_state["active_setup_side"] = "LONG"
-        st.session_state["feedback_msg"] = f"💾 Saved LONG Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
-        st.toast("💾 Saved LONG Setup!", icon="💾")
-        st.rerun()
-with mode_col4:
-    if st.button("💾 Save SHORT Setup", use_container_width=True):
-        st.session_state["saved_short_rules"] = [dict(x) for x in st.session_state["mtf_rules"]]
-        st.session_state["active_setup_side"] = "SHORT"
-        st.session_state["feedback_msg"] = f"💾 Saved SHORT Setup ({len(st.session_state['mtf_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
-        st.toast("💾 Saved SHORT Setup!", icon="💾")
-        st.rerun()
-
-side_badge = "🟢 LONG" if st.session_state["active_setup_side"] == "LONG" else "🔴 SHORT"
-st.info(f"**Active Mode:** {side_badge}  |  **Saved LONG Rules:** {len(st.session_state['saved_long_rules'])}  |  **Saved SHORT Rules:** {len(st.session_state['saved_short_rules'])}  |  **Last Action:** {st.session_state['feedback_msg']}")
-
-custom_tickers = st.text_input("Extra Forex Tickers (comma-separated)", placeholder="e.g., EURUSD=X, GBPJPY=X")
-
-b1, b2, _ = st.columns([1.2, 1.2, 4])
-if b1.button("➕ Add Condition Rule"):
-    st.session_state.mtf_rules.append({"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0})
-    st.session_state["rules_version"] += 1
-    st.session_state["feedback_msg"] = f"➕ Added rule at {now_myt().strftime('%H:%M:%S')} MYT"
-    st.rerun()
-if b2.button("🗑️ Clear All Rules"):
-    st.session_state.mtf_rules = list()
-    st.session_state["rules_version"] += 1
-    st.session_state["feedback_msg"] = f"🗑️ Cleared rules at {now_myt().strftime('%H:%M:%S')} MYT"
-    st.rerun()
-
-IND_OPTS = ["Price (Close)", "EMA", "SMA", "RSI"]
-TF_OPTS = ["15m", "1h", "4h", "1d", "1wk"]
-OP_OPTS = [
-    ">", "<", "Crosses Above", "Crosses Below",
-    "Price Support On (Bounce / Touch)", "Previously Tested Support", "Support on EMA 6 / EMA 18",
-    "Rejected by Resistance", "Previously Tested Resistance", "Rejected on EMA 6 / EMA 18"
-]
-
-rv = st.session_state["rules_version"]
-del_idx = list()
-for idx, r in enumerate(st.session_state.mtf_rules):
-    cols = st.columns([1.0, 1.4, 0.9, 2.1, 1.1, 1.3, 0.9, 0.5])
-    r["tf"] = cols[0].selectbox("Timeframe", TF_OPTS, index=TF_OPTS.index(r["tf"]) if r["tf"] in TF_OPTS else 0, key=f"tf_{rv}_{idx}")
-    r["left_ind"] = cols[1].selectbox("Indicator A", IND_OPTS, index=IND_OPTS.index(r["left_ind"]) if r["left_ind"] in IND_OPTS else 0, key=f"li_{rv}_{idx}")
-    r["left_period"] = cols[2].number_input("Period A", 1, 500, int(r["left_period"]), key=f"lp_{rv}_{idx}")
-    r["op"] = cols[3].selectbox("Condition", OP_OPTS, index=OP_OPTS.index(r["op"]) if r["op"] in OP_OPTS else 0, key=f"op_{rv}_{idx}")
-    if r["op"] in ["Price Support On (Bounce / Touch)", "Previously Tested Support", "Support on EMA 6 / EMA 18", "Rejected by Resistance", "Previously Tested Resistance", "Rejected on EMA 6 / EMA 18"]:
-        r["right_mode"] = "Indicator"
-        cols[4].text_input("Target", value="Level/MA", disabled=True, key=f"rmd_{rv}_{idx}")
-    else:
-        r["right_mode"] = cols[4].selectbox("Compare To", ["Indicator", "Fixed Value"], index=0 if r["right_mode"] == "Indicator" else 1, key=f"rm_{rv}_{idx}")
-    if r["right_mode"] == "Indicator":
-        r["right_ind"] = cols[5].selectbox("Indicator B", IND_OPTS, index=IND_OPTS.index(r["right_ind"]) if r["right_ind"] in IND_OPTS else 0, key=f"ri_{rv}_{idx}")
-        r["right_period"] = cols[6].number_input("Period B", 1, 500, int(r["right_period"]), key=f"rp_{rv}_{idx}")
-    else:
-        r["fixed_val"] = cols[5].number_input("Value", -10000.0, 100000.0, float(r["fixed_val"]), key=f"fv_{rv}_{idx}")
-    if cols[7].button("❌", key=f"del_{rv}_{idx}"):
-        del_idx.append(idx)
-
-if del_idx:
-    for i in sorted(del_idx, reverse=True):
-        st.session_state.mtf_rules.pop(i)
-    st.session_state["rules_version"] += 1
-    st.rerun()
-
-discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional Manual/Web Alert)", type="password")
-
-target_list = FOREX_LIST[:]
-if custom_tickers.strip():
-    target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
-target_list = [t for t in dict.fromkeys(target_list) if "MYR" not in t.upper()]
-
-sel_col1, sel_col2, auto_5m_col, auto_30m_col, scan_col = st.columns([0.75, 0.75, 2.05, 2.05, 1.5])
-run_long_filter = sel_col1.checkbox("LONG", value=True)
-run_short_filter = sel_col2.checkbox("SHORT", value=False)
-auto_discord_5m = auto_5m_col.checkbox("🔔 Send to Discord every 5 min (New Matches Only)", value=False)
-auto_discord_30m = auto_30m_col.checkbox("🕒 Send to Discord every 30 min (All Matches)", value=False)
-run_manual = scan_col.button(f"🚀 Run Scan ({len(target_list)} Forex Pairs)", type="primary")
 
 
 def fetch_tf_data(tickers, tf):
@@ -468,7 +418,7 @@ def extract_sym_df(raw, sym, resample_4h=False):
     return to_myt_df(df_s)
 
 
-def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag):
+def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag, screener_num):
     df_p = to_myt_df(df_c).tail(90).copy()
     clean_name = sym.replace("=X", "")
     fig = go.Figure(data=[go.Candlestick(
@@ -478,6 +428,7 @@ def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag):
     ma_map = {
         "EMA 6": (df_p["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
         "EMA 18": (df_p["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
+        "EMA 20": (df_p["Close"].ewm(span=20, adjust=False).mean(), "#AB47BC"),
         "EMA 50": (df_p["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
         "SMA 200": (df_p["Close"].rolling(200).mean(), "#FFFFFF"),
     }
@@ -487,7 +438,7 @@ def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag):
     lc = float(df_p["Close"].iloc[-1])
     fig.add_hline(y=lc, line_dash="dot", line_color="#F23645", annotation_text=f"{lc:.5f}")
     fig.update_layout(
-        title=f"[{side_tag}] {clean_name} · {chart_tf} (Last: {last_p}) · MYT",
+        title=f"[S{screener_num}·{side_tag}] {clean_name} · {chart_tf} (Last: {last_p}) · MYT",
         height=360,
         xaxis_rangeslider_visible=False,
         xaxis=dict(type="category", nticks=7, showgrid=True, gridcolor="rgba(255,255,255,0.06)"),
@@ -501,13 +452,14 @@ def build_candle_fig(sym, df_c, chart_tf, last_p, show_mas, side_tag):
     return fig
 
 
-def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag):
+def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag, screener_num):
     df_p = to_myt_df(df_c).tail(80).copy()
     clean_name = sym.replace("=X", "")
     add_plots = []
     ma_defs = {
         "EMA 6": (df_p["Close"].ewm(span=6, adjust=False).mean(), "#00E5FF"),
         "EMA 18": (df_p["Close"].ewm(span=18, adjust=False).mean(), "#2962FF"),
+        "EMA 20": (df_p["Close"].ewm(span=20, adjust=False).mean(), "#AB47BC"),
         "EMA 50": (df_p["Close"].ewm(span=50, adjust=False).mean(), "#FF9800"),
         "SMA 200": (df_p["Close"].rolling(200).mean(), "#FFFFFF"),
     }
@@ -520,7 +472,7 @@ def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag):
     s = mpf.make_mpf_style(base_mpf_style="nightclouds", marketcolors=mc, facecolor="#131722", figcolor="#131722", gridcolor="#2a2e39")
     buf = io.BytesIO()
     kwargs = dict(
-        type="candle", style=s, title=f"[{side_tag}] {clean_name} · {tf_label} (Last: {last_p}) · MYT",
+        type="candle", style=s, title=f"[S{screener_num}·{side_tag}] {clean_name} · {tf_label} (Last: {last_p}) · MYT",
         ylabel="", figsize=(9, 4.5), tight_layout=True, savefig=dict(fname=buf, dpi=150, facecolor="#131722")
     )
     if add_plots:
@@ -531,14 +483,14 @@ def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag):
     return buf.getvalue()
 
 
-def push_discord_matches(webhook_url, side_label, items, mode_label, slot_str):
+def push_discord_matches(webhook_url, screener_num, side_label, items, mode_label, slot_str):
     if not webhook_url or not webhook_url.strip() or not items:
         return
     webhook_url = webhook_url.strip()
     lines = [f"• **{x['Ticker']}** | Price: `{x['Last Price']}`" for x in items[:15]]
     requests.post(
         webhook_url,
-        json={"content": f"🚨 **[{side_label}] {mode_label} ({slot_str} MYT):**\n" + "\n".join(lines)},
+        json={"content": f"🚨 **[Screener-{screener_num} · {side_label}] {mode_label} ({slot_str} MYT):**\n" + "\n".join(lines)},
         timeout=20,
     )
     time.sleep(0.5)
@@ -546,7 +498,7 @@ def push_discord_matches(webhook_url, side_label, items, mode_label, slot_str):
         csm_png = build_csm_discord_snapshot(df_csm, df_ac, sel_csm_tf)
         requests.post(
             webhook_url,
-            data={"payload_json": json.dumps({"content": f"📊 **Currency Strength Meter ({sel_csm_tf}) · {side_label} · {slot_str} MYT**"})},
+            data={"payload_json": json.dumps({"content": f"📊 **Currency Strength Meter ({sel_csm_tf}) · S{screener_num}·{side_label} · {slot_str} MYT**"})},
             files={"file": ("csm_meter.png", csm_png, "image/png")},
             timeout=30,
         )
@@ -558,17 +510,17 @@ def push_discord_matches(webhook_url, side_label, items, mode_label, slot_str):
         clean_name = sym.replace("=X", "")
         df_15 = extract_sym_df(raw_15m, sym, False)
         if not df_15.empty:
-            png_15 = render_mpf_candle_png(sym, df_15, "15m", item["Last Price"], ["EMA 6", "EMA 18", "EMA 50", "SMA 200"], side_label)
+            png_15 = render_mpf_candle_png(sym, df_15, "15m", item["Last Price"], ["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"], side_label, screener_num)
             requests.post(
                 webhook_url,
-                data={"payload_json": json.dumps({"content": f"🎯 **[{side_label}] {clean_name}** | Last: `{item['Last Price']}` · {slot_str} MYT"})},
+                data={"payload_json": json.dumps({"content": f"🎯 **[S{screener_num}·{side_label}] {clean_name}** | Last: `{item['Last Price']}` · {slot_str} MYT"})},
                 files={"file": (f"{clean_name}_15m.png", png_15, "image/png")},
                 timeout=30,
             )
             time.sleep(0.7)
 
 
-def run_side_rules(rules_list, tf_cache):
+def run_side_rules(rules_list, tf_cache, target_list):
     if not rules_list:
         return []
     out = []
@@ -590,108 +542,260 @@ def run_side_rules(rules_list, tf_cache):
     return out
 
 
+def init_screener_state(prefix, default_long, default_short):
+    if f"{prefix}_saved_long" not in st.session_state:
+        st.session_state[f"{prefix}_saved_long"] = [dict(x) for x in default_long]
+    if f"{prefix}_saved_short" not in st.session_state:
+        st.session_state[f"{prefix}_saved_short"] = [dict(x) for x in default_short]
+    if f"{prefix}_active_side" not in st.session_state:
+        st.session_state[f"{prefix}_active_side"] = "LONG"
+    if f"{prefix}_rules" not in st.session_state:
+        st.session_state[f"{prefix}_rules"] = [dict(x) for x in st.session_state[f"{prefix}_saved_long"]]
+    if f"{prefix}_version" not in st.session_state:
+        st.session_state[f"{prefix}_version"] = 0
+    if f"{prefix}_feedback" not in st.session_state:
+        st.session_state[f"{prefix}_feedback"] = "Ready · LONG Setup loaded"
+    if f"{prefix}_sent_long" not in st.session_state:
+        st.session_state[f"{prefix}_sent_long"] = set()
+    if f"{prefix}_sent_short" not in st.session_state:
+        st.session_state[f"{prefix}_sent_short"] = set()
+    if f"{prefix}_slot_5m" not in st.session_state:
+        st.session_state[f"{prefix}_slot_5m"] = ""
+    if f"{prefix}_slot_30m" not in st.session_state:
+        st.session_state[f"{prefix}_slot_30m"] = ""
+
+
+init_screener_state("s1", DEFAULT_LONG_RULES_1, DEFAULT_SHORT_RULES_1)
+init_screener_state("s2", DEFAULT_LONG_RULES_2, DEFAULT_SHORT_RULES_2)
+
+
+@st.cache_data(ttl=60)
+def get_cached_charts(tickers_tuple, tf):
+    return fetch_tf_data(list(tickers_tuple), tf)
+
+
+def render_screener_block(screener_num: int, prefix: str, current_myt: datetime, slot_5m: str, slot_30m: str):
+    banner_cls = "screener-banner-1" if screener_num == 1 else "screener-banner-2"
+    marker_cls = "screener-block-1" if screener_num == 1 else "screener-block-2"
+
+    with st.container(border=True):
+        st.markdown(f"<div class='{marker_cls}'></div>", unsafe_allow_html=True)
+        st.markdown(
+            f"<div class='{banner_cls}'><h3 style='margin:0;'>🎛️ Multi-Timeframe Custom Indicator Screener - {screener_num}</h3></div>",
+            unsafe_allow_html=True,
+        )
+
+        mode_col1, mode_col2, mode_col3, mode_col4 = st.columns([1.4, 1.4, 1.4, 1.4])
+        with mode_col1:
+            if st.button("🟢 Load LONG", key=f"{prefix}_load_long", use_container_width=True):
+                st.session_state[f"{prefix}_active_side"] = "LONG"
+                st.session_state[f"{prefix}_rules"] = [dict(x) for x in st.session_state[f"{prefix}_saved_long"]]
+                st.session_state[f"{prefix}_version"] += 1
+                st.session_state[f"{prefix}_feedback"] = f"✅ Loaded LONG Setup ({len(st.session_state[f'{prefix}_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
+                st.toast(f"S{screener_num}: Loaded LONG Setup!", icon="🟢")
+                st.rerun()
+        with mode_col2:
+            if st.button("🔴 Load SHORT", key=f"{prefix}_load_short", use_container_width=True):
+                st.session_state[f"{prefix}_active_side"] = "SHORT"
+                st.session_state[f"{prefix}_rules"] = [dict(x) for x in st.session_state[f"{prefix}_saved_short"]]
+                st.session_state[f"{prefix}_version"] += 1
+                st.session_state[f"{prefix}_feedback"] = f"✅ Loaded SHORT Setup ({len(st.session_state[f'{prefix}_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
+                st.toast(f"S{screener_num}: Loaded SHORT Setup!", icon="🔴")
+                st.rerun()
+        with mode_col3:
+            if st.button("💾 Save LONG Setup", key=f"{prefix}_save_long", use_container_width=True):
+                st.session_state[f"{prefix}_saved_long"] = [dict(x) for x in st.session_state[f"{prefix}_rules"]]
+                st.session_state[f"{prefix}_active_side"] = "LONG"
+                st.session_state[f"{prefix}_feedback"] = f"💾 Saved LONG Setup ({len(st.session_state[f'{prefix}_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
+                st.toast(f"S{screener_num}: Saved LONG Setup!", icon="💾")
+                st.rerun()
+        with mode_col4:
+            if st.button("💾 Save SHORT Setup", key=f"{prefix}_save_short", use_container_width=True):
+                st.session_state[f"{prefix}_saved_short"] = [dict(x) for x in st.session_state[f"{prefix}_rules"]]
+                st.session_state[f"{prefix}_active_side"] = "SHORT"
+                st.session_state[f"{prefix}_feedback"] = f"💾 Saved SHORT Setup ({len(st.session_state[f'{prefix}_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
+                st.toast(f"S{screener_num}: Saved SHORT Setup!", icon="💾")
+                st.rerun()
+
+        side_badge = "🟢 LONG" if st.session_state[f"{prefix}_active_side"] == "LONG" else "🔴 SHORT"
+        st.info(
+            f"**Screener-{screener_num} Mode:** {side_badge}  |  "
+            f"**Saved LONG Rules:** {len(st.session_state[f'{prefix}_saved_long'])}  |  "
+            f"**Saved SHORT Rules:** {len(st.session_state[f'{prefix}_saved_short'])}  |  "
+            f"**Last Action:** {st.session_state[f'{prefix}_feedback']}"
+        )
+
+        custom_tickers = st.text_input(
+            "Extra Forex Tickers (comma-separated)",
+            placeholder="e.g., EURUSD=X, GBPJPY=X",
+            key=f"{prefix}_custom_tickers",
+        )
+
+        b1, b2, _ = st.columns([1.2, 1.2, 4])
+        if b1.button("➕ Add Condition Rule", key=f"{prefix}_add_rule"):
+            st.session_state[f"{prefix}_rules"].append(
+                {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0}
+            )
+            st.session_state[f"{prefix}_version"] += 1
+            st.session_state[f"{prefix}_feedback"] = f"➕ Added rule at {now_myt().strftime('%H:%M:%S')} MYT"
+            st.rerun()
+        if b2.button("🗑️ Clear All Rules", key=f"{prefix}_clear_rules"):
+            st.session_state[f"{prefix}_rules"] = list()
+            st.session_state[f"{prefix}_version"] += 1
+            st.session_state[f"{prefix}_feedback"] = f"🗑️ Cleared rules at {now_myt().strftime('%H:%M:%S')} MYT"
+            st.rerun()
+
+        rv = st.session_state[f"{prefix}_version"]
+        del_idx = list()
+        for idx, r in enumerate(st.session_state[f"{prefix}_rules"]):
+            cols = st.columns([1.0, 1.4, 0.9, 2.1, 1.1, 1.3, 0.9, 0.5])
+            r["tf"] = cols[0].selectbox("Timeframe", TF_OPTS, index=TF_OPTS.index(r["tf"]) if r["tf"] in TF_OPTS else 0, key=f"{prefix}_tf_{rv}_{idx}")
+            r["left_ind"] = cols[1].selectbox("Indicator A", IND_OPTS, index=IND_OPTS.index(r["left_ind"]) if r["left_ind"] in IND_OPTS else 0, key=f"{prefix}_li_{rv}_{idx}")
+            r["left_period"] = cols[2].number_input("Period A", 1, 500, int(r["left_period"]), key=f"{prefix}_lp_{rv}_{idx}")
+            r["op"] = cols[3].selectbox("Condition", OP_OPTS, index=OP_OPTS.index(r["op"]) if r["op"] in OP_OPTS else 0, key=f"{prefix}_op_{rv}_{idx}")
+            if r["op"] in LEVEL_TARGET_OPS:
+                r["right_mode"] = "Indicator"
+                cols[4].text_input("Target", value="Level/MA", disabled=True, key=f"{prefix}_rmd_{rv}_{idx}")
+            else:
+                r["right_mode"] = cols[4].selectbox("Compare To", ["Indicator", "Fixed Value"], index=0 if r["right_mode"] == "Indicator" else 1, key=f"{prefix}_rm_{rv}_{idx}")
+            if r["right_mode"] == "Indicator":
+                r["right_ind"] = cols[5].selectbox("Indicator B", IND_OPTS, index=IND_OPTS.index(r["right_ind"]) if r["right_ind"] in IND_OPTS else 0, key=f"{prefix}_ri_{rv}_{idx}")
+                r["right_period"] = cols[6].number_input("Period B", 1, 500, int(r["right_period"]), key=f"{prefix}_rp_{rv}_{idx}")
+            else:
+                r["fixed_val"] = cols[5].number_input("Value", -10000.0, 100000.0, float(r["fixed_val"]), key=f"{prefix}_fv_{rv}_{idx}")
+            if cols[7].button("❌", key=f"{prefix}_del_{rv}_{idx}"):
+                del_idx.append(idx)
+
+        if del_idx:
+            for i in sorted(del_idx, reverse=True):
+                st.session_state[f"{prefix}_rules"].pop(i)
+            st.session_state[f"{prefix}_version"] += 1
+            st.rerun()
+
+        discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional Manual/Web Alert)", type="password", key=f"{prefix}_webhook")
+
+        target_list = FOREX_LIST[:]
+        if custom_tickers.strip():
+            target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
+        target_list = [t for t in dict.fromkeys(target_list) if "MYR" not in t.upper()]
+
+        sel_col1, sel_col2, auto_5m_col, auto_30m_col, scan_col = st.columns([0.75, 0.75, 2.05, 2.05, 1.5])
+        run_long_filter = sel_col1.checkbox("LONG", value=True, key=f"{prefix}_chk_long")
+        run_short_filter = sel_col2.checkbox("SHORT", value=(screener_num == 2), key=f"{prefix}_chk_short")
+        auto_discord_5m = auto_5m_col.checkbox("🔔 Send to Discord every 5 min (New Matches Only)", value=False, key=f"{prefix}_auto_5m")
+        auto_discord_30m = auto_30m_col.checkbox("🕒 Send to Discord every 30 min (All Matches)", value=False, key=f"{prefix}_auto_30m")
+        run_manual = scan_col.button(f"🚀 Run Scan ({len(target_list)} Forex Pairs)", type="primary", key=f"{prefix}_run_scan")
+
+        due_30m = bool(auto_discord_30m and discord_webhook.strip() and slot_30m != st.session_state[f"{prefix}_slot_30m"])
+        due_5m = bool(auto_discord_5m and discord_webhook.strip() and slot_5m != st.session_state[f"{prefix}_slot_5m"])
+
+        if run_manual or due_30m or due_5m:
+            sides_to_run = []
+            if run_long_filter:
+                sides_to_run.append(("LONG", st.session_state[f"{prefix}_saved_long"]))
+            if run_short_filter:
+                sides_to_run.append(("SHORT", st.session_state[f"{prefix}_saved_short"]))
+
+            if not sides_to_run:
+                if run_manual:
+                    st.warning("Please check at least one of LONG or SHORT before scanning.")
+            else:
+                all_tfs = []
+                for _, rlist in sides_to_run:
+                    all_tfs.extend([r["tf"] for r in rlist])
+                req_tfs = list(dict.fromkeys(all_tfs))
+                tf_cache = {tf: fetch_tf_data(target_list, tf) for tf in req_tfs}
+
+                long_res = run_side_rules(st.session_state[f"{prefix}_saved_long"], tf_cache, target_list) if run_long_filter else []
+                short_res = run_side_rules(st.session_state[f"{prefix}_saved_short"], tf_cache, target_list) if run_short_filter else []
+
+                st.session_state[f"{prefix}_results"] = {
+                    "LONG": long_res,
+                    "SHORT": short_res,
+                    "enabled_sides": [s for s, _ in sides_to_run],
+                    "scanned_at": current_myt.strftime("%H:%M:%S MYT"),
+                }
+
+                cur_long_syms = {x["Ticker"] for x in long_res}
+                cur_short_syms = {x["Ticker"] for x in short_res}
+
+                if due_30m:
+                    st.session_state[f"{prefix}_slot_30m"] = slot_30m
+                    st.session_state[f"{prefix}_slot_5m"] = slot_5m
+                    st.session_state[f"{prefix}_sent_long"] = cur_long_syms
+                    st.session_state[f"{prefix}_sent_short"] = cur_short_syms
+                    if run_long_filter and long_res:
+                        push_discord_matches(discord_webhook, screener_num, "LONG", long_res, "30-Min All Matches", slot_30m)
+                    if run_short_filter and short_res:
+                        push_discord_matches(discord_webhook, screener_num, "SHORT", short_res, "30-Min All Matches", slot_30m)
+                elif due_5m:
+                    st.session_state[f"{prefix}_slot_5m"] = slot_5m
+                    new_long = [x for x in long_res if x["Ticker"] not in st.session_state[f"{prefix}_sent_long"]]
+                    new_short = [x for x in short_res if x["Ticker"] not in st.session_state[f"{prefix}_sent_short"]]
+                    st.session_state[f"{prefix}_sent_long"] = cur_long_syms
+                    st.session_state[f"{prefix}_sent_short"] = cur_short_syms
+                    if run_long_filter and new_long:
+                        push_discord_matches(discord_webhook, screener_num, "LONG", new_long, "5-Min New Matches Only", slot_5m)
+                    if run_short_filter and new_short:
+                        push_discord_matches(discord_webhook, screener_num, "SHORT", new_short, "5-Min New Matches Only", slot_5m)
+
+        res_bundle = st.session_state.get(f"{prefix}_results")
+        if res_bundle:
+            enabled = res_bundle.get("enabled_sides", [])
+            long_items = res_bundle.get("LONG", [])
+            short_items = res_bundle.get("SHORT", [])
+            both_enabled = ("LONG" in enabled) and ("SHORT" in enabled)
+
+            st.markdown("---")
+            tb1, tb2 = st.columns([2, 3])
+            chart_tf = tb1.radio("Chart Timeframe", ["15m", "1h", "4h", "1d"], index=0, horizontal=True, key=f"{prefix}_chart_tf")
+            show_mas = tb2.multiselect(
+                "Moving Averages",
+                ["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"],
+                default=["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"],
+                key=f"{prefix}_mas",
+            )
+
+            def render_side_charts(side_name, items):
+                badge_color = "#089981" if side_name == "LONG" else "#F23645"
+                st.markdown(f"<h4 style='color:{badge_color};'>{'🟢' if side_name == 'LONG' else '🔴'} Screener-{screener_num} {side_name} ({len(items)})</h4>", unsafe_allow_html=True)
+                if not items:
+                    st.info(f"No {side_name} charts.")
+                    return
+                syms = [x["Ticker"] for x in items[:12]]
+                raw_c, n4h_c = get_cached_charts(tuple(syms), chart_tf)
+                for item in items[:12]:
+                    sym = item["Ticker"]
+                    df_c = extract_sym_df(raw_c, sym, n4h_c)
+                    if not df_c.empty:
+                        lp = round(float(df_c["Close"].iloc[-1]), 5)
+                        st.plotly_chart(build_candle_fig(sym, df_c, chart_tf, lp, show_mas, side_name, screener_num), use_container_width=True)
+
+            st.markdown("---")
+            if both_enabled:
+                c_left, c_div, c_right = st.columns([10, 0.15, 10])
+                with c_left:
+                    render_side_charts("LONG", long_items)
+                with c_div:
+                    st.markdown("<div style='border-left: 2px solid #888; height: 1400px; margin: auto;'></div>", unsafe_allow_html=True)
+                with c_right:
+                    render_side_charts("SHORT", short_items)
+            elif "LONG" in enabled:
+                render_side_charts("LONG", long_items)
+            elif "SHORT" in enabled:
+                render_side_charts("SHORT", short_items)
+
+        return bool(auto_discord_5m or auto_discord_30m)
+
+
 current_myt = now_myt()
 slot_5m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 5) * 5:02d}"
 slot_30m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 30) * 30:02d}"
 
-due_30m = bool(auto_discord_30m and discord_webhook.strip() and slot_30m != st.session_state["last_slot_30m"])
-due_5m = bool(auto_discord_5m and discord_webhook.strip() and slot_5m != st.session_state["last_slot_5m"])
+any_auto_1 = render_screener_block(1, "s1", current_myt, slot_5m, slot_30m)
+any_auto_2 = render_screener_block(2, "s2", current_myt, slot_5m, slot_30m)
 
-if run_manual or due_30m or due_5m:
-    sides_to_run = []
-    if run_long_filter:
-        sides_to_run.append(("LONG", st.session_state["saved_long_rules"]))
-    if run_short_filter:
-        sides_to_run.append(("SHORT", st.session_state["saved_short_rules"]))
-
-    if not sides_to_run:
-        if run_manual:
-            st.warning("Please check at least one of LONG or SHORT before scanning.")
-    else:
-        all_tfs = []
-        for _, rlist in sides_to_run:
-            all_tfs.extend([r["tf"] for r in rlist])
-        req_tfs = list(dict.fromkeys(all_tfs))
-        tf_cache = {tf: fetch_tf_data(target_list, tf) for tf in req_tfs}
-
-        long_res = run_side_rules(st.session_state["saved_long_rules"], tf_cache) if run_long_filter else []
-        short_res = run_side_rules(st.session_state["saved_short_rules"], tf_cache) if run_short_filter else []
-
-        st.session_state["scan_results_by_side"] = {
-            "LONG": long_res,
-            "SHORT": short_res,
-            "enabled_sides": [s for s, _ in sides_to_run],
-        }
-
-        cur_long_syms = {x["Ticker"] for x in long_res}
-        cur_short_syms = {x["Ticker"] for x in short_res}
-
-        if due_30m:
-            st.session_state["last_slot_30m"] = slot_30m
-            st.session_state["last_slot_5m"] = slot_5m
-            st.session_state["sent_long_symbols"] = cur_long_syms
-            st.session_state["sent_short_symbols"] = cur_short_syms
-            if run_long_filter and long_res:
-                push_discord_matches(discord_webhook, "LONG", long_res, "30-Min All Matches", slot_30m)
-            if run_short_filter and short_res:
-                push_discord_matches(discord_webhook, "SHORT", short_res, "30-Min All Matches", slot_30m)
-        elif due_5m:
-            st.session_state["last_slot_5m"] = slot_5m
-            new_long = [x for x in long_res if x["Ticker"] not in st.session_state["sent_long_symbols"]]
-            new_short = [x for x in short_res if x["Ticker"] not in st.session_state["sent_short_symbols"]]
-            st.session_state["sent_long_symbols"] = cur_long_syms
-            st.session_state["sent_short_symbols"] = cur_short_syms
-            if run_long_filter and new_long:
-                push_discord_matches(discord_webhook, "LONG", new_long, "5-Min New Matches Only", slot_5m)
-            if run_short_filter and new_short:
-                push_discord_matches(discord_webhook, "SHORT", new_short, "5-Min New Matches Only", slot_5m)
-
-res_bundle = st.session_state.get("scan_results_by_side")
-if res_bundle:
-    enabled = res_bundle.get("enabled_sides", [])
-    long_items = res_bundle.get("LONG", [])
-    short_items = res_bundle.get("SHORT", [])
-    both_enabled = ("LONG" in enabled) and ("SHORT" in enabled)
-
-    st.markdown("---")
-    tb1, tb2 = st.columns([2, 3])
-    chart_tf = tb1.radio("Chart Timeframe", ["15m", "1h", "4h", "1d"], index=0, horizontal=True)
-    show_mas = tb2.multiselect("Moving Averages", ["EMA 6", "EMA 18", "EMA 50", "SMA 200"], default=["EMA 6", "EMA 18", "EMA 50", "SMA 200"])
-
-    @st.cache_data(ttl=60)
-    def get_cached_charts(tickers_tuple, tf):
-        return fetch_tf_data(list(tickers_tuple), tf)
-
-    def render_side_charts(side_name, items):
-        badge_color = "#089981" if side_name == "LONG" else "#F23645"
-        st.markdown(f"<h3 style='color:{badge_color};'>{'🟢' if side_name == 'LONG' else '🔴'} {side_name} ({len(items)})</h3>", unsafe_allow_html=True)
-        if not items:
-            st.info(f"No {side_name} charts.")
-            return
-        syms = [x["Ticker"] for x in items[:12]]
-        raw_c, n4h_c = get_cached_charts(tuple(syms), chart_tf)
-        for item in items[:12]:
-            sym = item["Ticker"]
-            df_c = extract_sym_df(raw_c, sym, n4h_c)
-            if not df_c.empty:
-                lp = round(float(df_c["Close"].iloc[-1]), 5)
-                st.plotly_chart(build_candle_fig(sym, df_c, chart_tf, lp, show_mas, side_name), use_container_width=True)
-
-    st.markdown("---")
-    if both_enabled:
-        c_left, c_div, c_right = st.columns([10, 0.15, 10])
-        with c_left:
-            render_side_charts("LONG", long_items)
-        with c_div:
-            st.markdown("<div style='border-left: 2px solid #888; height: 1400px; margin: auto;'></div>", unsafe_allow_html=True)
-        with c_right:
-            render_side_charts("SHORT", short_items)
-    elif "LONG" in enabled:
-        render_side_charts("LONG", long_items)
-    elif "SHORT" in enabled:
-        render_side_charts("SHORT", short_items)
-
-if auto_discord_5m or auto_discord_30m:
+if any_auto_1 or any_auto_2:
     cur = now_myt()
     next_min = ((cur.minute // 5) + 1) * 5
     next_run = cur.replace(minute=0, second=1, microsecond=0) + pd.Timedelta(minutes=next_min)
