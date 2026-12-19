@@ -74,7 +74,7 @@ STRENGTH_PAIRS = [
 FOREX_LIST = STRENGTH_PAIRS[:]
 
 IND_OPTS = ["Price (Close)", "EMA", "SMA", "RSI"]
-TF_OPTS = ["15m", "1h", "4h", "1d", "1wk"]
+TF_OPTS = ["15m", "30m", "1h", "4h", "1d", "1wk"]
 OP_OPTS = [
     ">", "<", "Crosses Above", "Crosses Below",
     "Price Support On (Bounce / Touch)", "Previously Tested Support",
@@ -634,7 +634,7 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
         b1, b2, _ = st.columns([1.2, 1.2, 4])
         if b1.button("➕ Add Condition Rule", key=f"{prefix}_add_rule"):
             st.session_state[f"{prefix}_rules"].append(
-                {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0}
+                {"tf": "30m", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0}
             )
             st.session_state[f"{prefix}_version"] += 1
             st.session_state[f"{prefix}_feedback"] = f"➕ Added rule at {now_myt().strftime('%H:%M:%S')} MYT"
@@ -748,7 +748,7 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
 
             st.markdown("---")
             tb1, tb2 = st.columns([2, 3])
-            chart_tf = tb1.radio("Chart Timeframe", ["15m", "1h", "4h", "1d"], index=0, horizontal=True, key=f"{prefix}_chart_tf")
+            chart_tf = tb1.radio("Chart Timeframe", ["15m", "30m", "1h", "4h", "1d"], index=0, horizontal=True, key=f"{prefix}_chart_tf")
             show_mas = tb2.multiselect(
                 "Moving Averages",
                 ["EMA 6", "EMA 18", "EMA 20", "EMA 50", "SMA 200"],
