@@ -91,29 +91,43 @@ LEVEL_TARGET_OPS = {
     "Rejected on EMA 6 / EMA 18", "Rejected on EMA 20"
 }
 
+# Screener - 1 Default Rules (图1 LONG / 图2 SHORT)
 DEFAULT_LONG_RULES_1 = [
-    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
-    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Previously Tested Support", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 2, "op": "Previously Tested Support", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
     {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
     {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
-    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 6, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 6, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
 ]
 
 DEFAULT_SHORT_RULES_1 = [
-    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": "<", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected by Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
-    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Previously Tested Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "15m", "left_ind": "Price (Close)", "left_period": 2, "op": "Previously Tested Support", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
     {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": "<", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
     {"tf": "1h", "left_ind": "EMA", "left_period": 18, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 6, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
 ]
 
+# Screener - 2 Default Rules (图3 LONG / 图4 SHORT)
 DEFAULT_LONG_RULES_2 = [
+    {"tf": "30m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "30m", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "30m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 20, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0},
 ]
 
 DEFAULT_SHORT_RULES_2 = [
+    {"tf": "30m", "left_ind": "EMA", "left_period": 50, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
+    {"tf": "30m", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected by Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "30m", "left_ind": "Price (Close)", "left_period": 1, "op": "Previously Tested Resistance", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 6, "op": "<", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0},
+    {"tf": "1h", "left_ind": "EMA", "left_period": 20, "op": "<", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 20, "fixed_val": 0.0},
 ]
 
@@ -560,7 +574,7 @@ def init_screener_state(prefix, default_long, default_short):
     if f"{prefix}_version" not in st.session_state:
         st.session_state[f"{prefix}_version"] = 0
     if f"{prefix}_feedback" not in st.session_state:
-        st.session_state[f"{prefix}_feedback"] = "Ready · LONG Setup loaded"
+        st.session_state[f"{prefix}_feedback"] = "Ready · Default LONG Setup loaded"
     if f"{prefix}_sent_long" not in st.session_state:
         st.session_state[f"{prefix}_sent_long"] = set()
     if f"{prefix}_sent_short" not in st.session_state:
@@ -580,7 +594,7 @@ def get_cached_charts(tickers_tuple, tf):
     return fetch_tf_data(list(tickers_tuple), tf)
 
 
-def render_screener_block(screener_num: int, prefix: str, current_myt: datetime, slot_5m: str, slot_30m: str):
+def render_screener_block(screener_num: int, prefix: str, default_long: list, default_short: list, current_myt: datetime, slot_5m: str, slot_30m: str):
     banner_cls = "screener-banner-1" if screener_num == 1 else "screener-banner-2"
     marker_cls = "screener-block-1" if screener_num == 1 else "screener-block-2"
 
@@ -591,7 +605,8 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
             unsafe_allow_html=True,
         )
 
-        mode_col1, mode_col2, mode_col3, mode_col4 = st.columns([1.4, 1.4, 1.4, 1.4])
+        # 6 个按钮：Load LONG | Load SHORT | Default LONG | Default SHORT | Save LONG Setup | Save SHORT Setup
+        mode_col1, mode_col2, mode_col3, mode_col4, mode_col5, mode_col6 = st.columns([1.15, 1.15, 1.25, 1.25, 1.3, 1.3])
         with mode_col1:
             if st.button("🟢 Load LONG", key=f"{prefix}_load_long", use_container_width=True):
                 st.session_state[f"{prefix}_active_side"] = "LONG"
@@ -609,13 +624,31 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
                 st.toast(f"S{screener_num}: Loaded SHORT Setup!", icon="🔴")
                 st.rerun()
         with mode_col3:
+            if st.button("↺ Default LONG", key=f"{prefix}_default_long", use_container_width=True):
+                st.session_state[f"{prefix}_saved_long"] = [dict(x) for x in default_long]
+                st.session_state[f"{prefix}_rules"] = [dict(x) for x in default_long]
+                st.session_state[f"{prefix}_active_side"] = "LONG"
+                st.session_state[f"{prefix}_version"] += 1
+                st.session_state[f"{prefix}_feedback"] = f"↺ Restored Default LONG ({len(default_long)} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
+                st.toast(f"S{screener_num}: Restored Default LONG!", icon="🟢")
+                st.rerun()
+        with mode_col4:
+            if st.button("↺ Default SHORT", key=f"{prefix}_default_short", use_container_width=True):
+                st.session_state[f"{prefix}_saved_short"] = [dict(x) for x in default_short]
+                st.session_state[f"{prefix}_rules"] = [dict(x) for x in default_short]
+                st.session_state[f"{prefix}_active_side"] = "SHORT"
+                st.session_state[f"{prefix}_version"] += 1
+                st.session_state[f"{prefix}_feedback"] = f"↺ Restored Default SHORT ({len(default_short)} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
+                st.toast(f"S{screener_num}: Restored Default SHORT!", icon="🔴")
+                st.rerun()
+        with mode_col5:
             if st.button("💾 Save LONG Setup", key=f"{prefix}_save_long", use_container_width=True):
                 st.session_state[f"{prefix}_saved_long"] = [dict(x) for x in st.session_state[f"{prefix}_rules"]]
                 st.session_state[f"{prefix}_active_side"] = "LONG"
                 st.session_state[f"{prefix}_feedback"] = f"💾 Saved LONG Setup ({len(st.session_state[f'{prefix}_rules'])} rules) at {now_myt().strftime('%H:%M:%S')} MYT"
                 st.toast(f"S{screener_num}: Saved LONG Setup!", icon="💾")
                 st.rerun()
-        with mode_col4:
+        with mode_col6:
             if st.button("💾 Save SHORT Setup", key=f"{prefix}_save_short", use_container_width=True):
                 st.session_state[f"{prefix}_saved_short"] = [dict(x) for x in st.session_state[f"{prefix}_rules"]]
                 st.session_state[f"{prefix}_active_side"] = "SHORT"
@@ -678,16 +711,18 @@ def render_screener_block(screener_num: int, prefix: str, current_myt: datetime,
             st.session_state[f"{prefix}_version"] += 1
             st.rerun()
 
-        discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional Manual/Web Alert)", type="password", key=f"{prefix}_webhook")
+        # Discord Webhook 默认保持空着
+        discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional Manual/Web Alert)", value="", type="password", key=f"{prefix}_webhook")
 
         target_list = FOREX_LIST[:]
         if custom_tickers.strip():
             target_list.extend([x.strip().upper() for x in custom_tickers.split(",") if x.strip()])
         target_list = [t for t in dict.fromkeys(target_list) if "MYR" not in t.upper()]
 
+        # 刷新网页后 LONG 与 SHORT 默认都勾起来
         sel_col1, sel_col2, auto_5m_col, auto_30m_col, scan_col = st.columns([0.75, 0.75, 2.05, 2.05, 1.5])
         run_long_filter = sel_col1.checkbox("LONG", value=True, key=f"{prefix}_chk_long")
-        run_short_filter = sel_col2.checkbox("SHORT", value=(screener_num == 2), key=f"{prefix}_chk_short")
+        run_short_filter = sel_col2.checkbox("SHORT", value=True, key=f"{prefix}_chk_short")
         auto_discord_5m = auto_5m_col.checkbox("🔔 Send to Discord every 5 min (New Matches Only)", value=False, key=f"{prefix}_auto_5m")
         auto_discord_30m = auto_30m_col.checkbox("🕒 Send to Discord every 30 min (All Matches)", value=False, key=f"{prefix}_auto_30m")
         run_manual = scan_col.button(f"🚀 Run Scan ({len(target_list)} Forex Pairs)", type="primary", key=f"{prefix}_run_scan")
@@ -803,8 +838,8 @@ current_myt = now_myt()
 slot_5m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 5) * 5:02d}"
 slot_30m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 30) * 30:02d}"
 
-any_auto_1 = render_screener_block(1, "s1", current_myt, slot_5m, slot_30m)
-any_auto_2 = render_screener_block(2, "s2", current_myt, slot_5m, slot_30m)
+any_auto_1 = render_screener_block(1, "s1", DEFAULT_LONG_RULES_1, DEFAULT_SHORT_RULES_1, current_myt, slot_5m, slot_30m)
+any_auto_2 = render_screener_block(2, "s2", DEFAULT_LONG_RULES_2, DEFAULT_SHORT_RULES_2, current_myt, slot_5m, slot_30m)
 
 if any_auto_1 or any_auto_2:
     cur = now_myt()
