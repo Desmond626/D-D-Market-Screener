@@ -76,6 +76,15 @@ st.markdown(
         color: #E6EDF3;
         min-height: 38px;
     }
+    .ps-dir-badge {
+        border-radius: 8px;
+        padding: 8px 12px;
+        text-align: center;
+        font-size: 15px;
+        font-weight: 700;
+        margin-top: 26px;
+        min-height: 40px;
+    }
     .ps-label {
         font-size: 14px;
         font-weight: 600;
@@ -241,6 +250,24 @@ def get_live_csm_data():
         return pd.DataFrame(), {}
 
 
+@st.cache_data(ttl=60)
+def get_live_pair_price(pair_clean: str):
+    """获取指定货币对的最新价位。"""
+    ticker = f"{pair_clean}=X"
+    try:
+        df = yf.download(ticker, period="5d", interval="15m", progress=False)
+        if df is not None and not df.empty:
+            close_ser = df["Close"]
+            if isinstance(close_ser, pd.DataFrame):
+                close_ser = close_ser.iloc[:, 0]
+            close_ser = close_ser.dropna()
+            if not close_ser.empty:
+                return float(close_ser.iloc[-1])
+    except Exception:
+        pass
+    return None
+
+
 @st.cache_data(ttl=120)
 def get_quote_to_usd_rate(quote: str, pair_clean: str, entry_price: float) -> float:
     """返回 1 单位 quote 货币等于多少 USD，用于准确计算每手点值。"""
@@ -254,7 +281,8 @@ def get_quote_to_usd_rate(quote: str, pair_clean: str, entry_price: float) -> fl
     try:
         d = yf.download(direct_ticker, period="5d", interval="1h", progress=False)
         if d is not None and not d.empty and "Close" in d.columns:
-            val = float(d["Close"].dropna().iloc[-1])
+            c = d["Close"].iloc[:, 0] if isinstance(d["Close"], pd.DataFrame) else d["Close"]
+            val = float(c.dropna().iloc[-1])
             if val > 0:
                 return val
     except Exception:
@@ -262,7 +290,8 @@ def get_quote_to_usd_rate(quote: str, pair_clean: str, entry_price: float) -> fl
     try:
         d2 = yf.download(inv_ticker, period="5d", interval="1h", progress=False)
         if d2 is not None and not d2.empty and "Close" in d2.columns:
-            val2 = float(d2["Close"].dropna().iloc[-1])
+            c2 = d2["Close"].iloc[:, 0] if isinstance(d2["Close"], pd.DataFrame) else d2["Close"]
+            val2 = float(c2.dropna().iloc[-1])
             if val2 > 0:
                 return 1.0 / val2
     except Exception:
@@ -282,6 +311,19 @@ def parse_opt_float(s: str):
         return None
 
 
+def _apply_live_price_to_pair(pair_clean: str):
+    """把指定货币对的实时价位写入 Entry，SL 设为 Entry - 30 pips。"""
+    quote = pair_clean[3:6]
+    pip_size = 0.01 if quote == "JPY" else 0.0001
+    decimals = 3 if quote == "JPY" else 5
+    live_p = get_live_pair_price(pair_clean)
+    if live_p is not None and live_p > 0:
+        sl_p = live_p - 30.0 * pip_size
+        st.session_state["ps_entry"] = f"{live_p:.{decimals}f}"
+        st.session_state["ps_sl"] = f"{sl_p:.{decimals}f}"
+        st.session_state["ps_last_pair"] = pair_clean
+
+
 def render_position_sizer():
     with st.container(border=True):
         st.markdown("<div class='pos-calc-block'></div>", unsafe_allow_html=True)
@@ -290,17 +332,11 @@ def render_position_sizer():
             unsafe_allow_html=True,
         )
 
-        # 初始化默认状态（直接展示示例 USDJPY）
+        # 初始化默认状态
         if "ps_mode" not in st.session_state:
             st.session_state["ps_mode"] = "risk_usd"
         if "ps_pair" not in st.session_state:
             st.session_state["ps_pair"] = "USDJPY"
-        if "ps_dir" not in st.session_state:
-            st.session_state["ps_dir"] = "Long"
-        if "ps_entry" not in st.session_state:
-            st.session_state["ps_entry"] = "161.605"
-        if "ps_sl" not in st.session_state:
-            st.session_state["ps_sl"] = "161.500"
         if "ps_tp" not in st.session_state:
             st.session_state["ps_tp"] = ""
         if "ps_equity" not in st.session_state:
@@ -312,24 +348,52 @@ def render_position_sizer():
         if "ps_lots" not in st.session_state:
             st.session_state["ps_lots"] = ""
 
+        # 首次加载或切换 Currency Pair 时，自动填入当下价位和低 30 pip 的止损价
+        if st.session_state.get("ps_last_pair") != st.session_state["ps_pair"]:
+            _apply_live_price_to_pair(st.session_state["ps_pair"])
+
+        if "ps_entry" not in st.session_state:
+            st.session_state["ps_entry"] = ""
+        if "ps_sl" not in st.session_state:
+            st.session_state["ps_sl"] = ""
+
+        def _on_pair_change():
+            _apply_live_price_to_pair(st.session_state["ps_pair"])
+
         def _mark_mode(m):
             st.session_state["ps_mode"] = m
 
         top_l, top_r = st.columns([1.2, 1.3])
         with top_l:
             c_pair, c_dir = st.columns([1.3, 1.0])
-            pair = c_pair.selectbox("Currency Pair", CLEAN_PAIRS, key="ps_pair")
-            direction = c_dir.radio("Direction", ["Long", "Short"], horizontal=True, key="ps_dir")
+            pair = c_pair.selectbox("Currency Pair", CLEAN_PAIRS, key="ps_pair", on_change=_on_pair_change)
 
-            entry_str = st.text_input("Entry Price", placeholder="e.g., 161.605", key="ps_entry")
-            sl_str = st.text_input("Stop-Loss Price", placeholder="e.g., 161.500", key="ps_sl")
+            entry_str = st.text_input("Entry Price", placeholder="Auto-filled live price", key="ps_entry")
+            sl_str = st.text_input("Stop-Loss Price", placeholder="Auto-filled live - 30 pips", key="ps_sl")
             tp_str = st.text_input("Target Price / Take Profit (Optional)", placeholder="Leave blank if no TP", key="ps_tp")
             equity_str = st.text_input("Account Equity (Capital, USD)", placeholder="Optional e.g., 10000", key="ps_equity")
 
-        entry = parse_opt_float(entry_str)
-        sl = parse_opt_float(sl_str)
-        tp = parse_opt_float(tp_str)
-        equity = parse_opt_float(equity_str)
+            entry = parse_opt_float(entry_str)
+            sl = parse_opt_float(sl_str)
+            tp = parse_opt_float(tp_str)
+            equity = parse_opt_float(equity_str)
+
+            # Direction 完全根据 Entry 和 Stop-Loss 自动判断
+            if entry is not None and sl is not None:
+                if entry > sl:
+                    direction = "Long"
+                    dir_html = "<div class='ps-dir-badge' style='background:rgba(8,153,129,0.22);border:1px solid #089981;color:#26a69a;'>🟢 Auto: LONG</div>"
+                elif entry < sl:
+                    direction = "Short"
+                    dir_html = "<div class='ps-dir-badge' style='background:rgba(242,54,69,0.22);border:1px solid #F23645;color:#ef5350;'>🔴 Auto: SHORT</div>"
+                else:
+                    direction = "-"
+                    dir_html = "<div class='ps-dir-badge' style='background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.16);color:#8b949e;'>—</div>"
+            else:
+                direction = "-"
+                dir_html = "<div class='ps-dir-badge' style='background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.16);color:#8b949e;'>—</div>"
+
+            c_dir.markdown(dir_html, unsafe_allow_html=True)
 
         risk_pct_in = parse_opt_float(st.session_state.get("ps_risk_pct", ""))
         risk_usd_in = parse_opt_float(st.session_state.get("ps_risk_usd", ""))
@@ -341,11 +405,9 @@ def render_position_sizer():
         sl_dist = abs(entry - sl) if (entry is not None and sl is not None and abs(entry - sl) > 0) else None
         tp_dist = abs(tp - entry) if (entry is not None and tp is not None and abs(tp - entry) > 0) else None
         q_to_usd = get_quote_to_usd_rate(quote, pair, entry if entry else 0.0)
-        # 1 标准手止损风险 = 100,000 * sl_dist * (quote -> USD)
         risk_per_lot_usd = (100000.0 * sl_dist * q_to_usd) if (sl_dist is not None and q_to_usd > 0) else None
         reward_per_lot_usd = (100000.0 * tp_dist * q_to_usd) if (tp_dist is not None and q_to_usd > 0) else None
 
-        # 根据最后修改的字段自动联动反算
         res_risk_pct = None
         res_risk_usd = None
         res_lots = None
@@ -366,7 +428,6 @@ def render_position_sizer():
             res_lots = res_risk_usd / risk_per_lot_usd
             res_risk_pct = (res_risk_usd / equity * 100.0) if (equity and equity > 0) else None
         else:
-            # 兜底：哪个有值用哪个自动推算
             if risk_usd_in is not None and risk_per_lot_usd:
                 res_risk_usd = risk_usd_in
                 res_lots = res_risk_usd / risk_per_lot_usd
@@ -403,7 +464,7 @@ def render_position_sizer():
             r2_i.text_input("Risk, USD Input", key="ps_risk_usd", label_visibility="collapsed", placeholder="e.g., 50", on_change=_mark_mode, args=("risk_usd",))
             r2_r.markdown(f"<div class='ps-result-box'>{f'{res_risk_usd:,.2f}' if res_risk_usd is not None else '-'}</div>", unsafe_allow_html=True)
 
-            # Reward, USD (只有填了 Target Price 才计算)
+            # Reward, USD
             r3_l, r3_i, r3_r = st.columns([1.15, 1.1, 1.1])
             r3_l.markdown("<div class='ps-label'>Reward, USD:</div>", unsafe_allow_html=True)
             r3_i.markdown(f"<div class='ps-result-box'>{f'{res_reward_usd:,.2f}' if res_reward_usd is not None else '-'}</div>", unsafe_allow_html=True)
@@ -415,14 +476,13 @@ def render_position_sizer():
             r4_i.markdown("<div style='padding-top:8px;color:#8b949e;text-align:center;'>—</div>", unsafe_allow_html=True)
             r4_r.markdown(f"<div class='ps-result-box'>{f'{res_rr:.2f}' if res_rr is not None else '-'}</div>", unsafe_allow_html=True)
 
-            # Position Size (Lots) — 可反算，也可自动显示
+            # Position Size (Lots)
             r5_l, r5_i, r5_r = st.columns([1.15, 1.1, 1.1])
             r5_l.markdown("<div class='ps-label'>Position size (Lots):</div>", unsafe_allow_html=True)
             r5_i.text_input("Position Size Input", key="ps_lots", label_visibility="collapsed", placeholder="Reverse calc", on_change=_mark_mode, args=("lots",))
             lots_display = f"{res_lots:.2f}" if res_lots is not None else "-"
             r5_r.markdown(f"<div class='ps-result-box' style='border-color:#FF9800;color:#FFD54F;'>{lots_display}</div>", unsafe_allow_html=True)
 
-        # 底部明细栏
         if sl_dist is not None and risk_per_lot_usd is not None:
             sl_pips = sl_dist / pip_size
             pip_val_lot = 100000.0 * pip_size * q_to_usd
@@ -537,7 +597,6 @@ with col_chart:
 
 st.markdown("---")
 
-# ====== 在 Currency Strength Meter 和 Screener - 1 之间渲染 Position Size Calculator ======
 render_position_sizer()
 
 st.markdown("---")
