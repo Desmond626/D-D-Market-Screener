@@ -91,7 +91,7 @@ LEVEL_TARGET_OPS = {
     "Rejected on EMA 6 / EMA 18", "Rejected on EMA 20"
 }
 
-# Screener - 1 Default Rules (图1 LONG / 图2 SHORT)
+# Screener - 1 Default Rules (LONG / SHORT)
 DEFAULT_LONG_RULES_1 = [
     {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
@@ -112,7 +112,7 @@ DEFAULT_SHORT_RULES_1 = [
     {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
 ]
 
-# Screener - 2 Default Rules (图3 LONG / 图4 SHORT)
+# Screener - 2 Default Rules (LONG / SHORT)
 DEFAULT_LONG_RULES_2 = [
     {"tf": "30m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "30m", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
@@ -583,6 +583,8 @@ def init_screener_state(prefix, default_long, default_short):
         st.session_state[f"{prefix}_slot_5m"] = ""
     if f"{prefix}_slot_30m" not in st.session_state:
         st.session_state[f"{prefix}_slot_30m"] = ""
+    if f"{prefix}_chart_tf" not in st.session_state:
+        st.session_state[f"{prefix}_chart_tf"] = "30m" if prefix == "s2" else "15m"
 
 
 init_screener_state("s1", DEFAULT_LONG_RULES_1, DEFAULT_SHORT_RULES_1)
@@ -727,9 +729,10 @@ def render_screener_block(screener_num: int, prefix: str, default_long: list, de
         auto_discord_30m = auto_30m_col.checkbox("🕒 Send to Discord every 30 min (All Matches)", value=False, key=f"{prefix}_auto_30m")
         run_manual = scan_col.button(f"🚀 Run Scan ({len(target_list)} Forex Pairs)", type="primary", key=f"{prefix}_run_scan")
 
-        selected_chart_tf = st.session_state.get(f"{prefix}_chart_tf", "15m")
+        default_chart_tf = "30m" if screener_num == 2 else "15m"
+        selected_chart_tf = st.session_state.get(f"{prefix}_chart_tf", default_chart_tf)
         if selected_chart_tf not in CHART_TF_OPTS:
-            selected_chart_tf = "15m"
+            selected_chart_tf = default_chart_tf
         selected_mas = st.session_state.get(f"{prefix}_mas", MA_OPTS)
 
         due_30m = bool(auto_discord_30m and discord_webhook.strip() and slot_30m != st.session_state[f"{prefix}_slot_30m"])
