@@ -442,6 +442,77 @@ def format_countdown(target_dt: datetime, now_dt: datetime):
     return f"⏱ {hrs:02d}:{mins:02d}:{secs:02d}", False
 
 
+def get_event_explanation(title: str, country: str, impact: str):
+    """根据新闻标题返回类似 FXStreet 的指标解释、来源与频率。"""
+    t = (title or "").lower()
+    ccy = (country or "ALL").upper()
+    if "holiday" in t:
+        return (
+            f"A bank or public holiday in {ccy}. Major domestic banks and financial institutions are closed, "
+            f"which typically reduces liquidity and trading volume for {ccy} pairs during this session.",
+            f"{ccy} Central Bank / Government",
+            "Annual",
+        )
+    if "gdp" in t or "gross domestic product" in t:
+        return (
+            f"Gross Domestic Product measures the total value of all goods and services produced by {ccy}. "
+            f"It is considered a broad measure of economic activity and health. A rising trend has a positive (bullish) "
+            f"effect on {ccy}, while a falling trend is seen as negative (bearish).",
+            "National Statistics Agency",
+            "Quarterly",
+        )
+    if "cpi" in t or "inflation" in t or "pce" in t:
+        return (
+            f"Tracks changes in the price level of a basket of consumer goods and services. As a primary gauge of inflation, "
+            f"a higher-than-expected reading raises expectations of tighter monetary policy and is generally bullish for {ccy}, "
+            f"while a lower reading tends to be bearish.",
+            "Bureau of Labor / Statistics",
+            "Monthly",
+        )
+    if "non-farm" in t or "nonfarm" in t or "nfp" in t or "employment" in t or "payrolls" in t:
+        return (
+            f"Measures the change in the number of employed people. Job creation is a leading indicator of consumer spending "
+            f"and overall economic momentum. Stronger-than-expected readings are typically bullish for {ccy}.",
+            "Labor Department / Statistics Bureau",
+            "Monthly",
+        )
+    if "unemployment" in t or "jobless" in t:
+        return (
+            f"Measures the percentage of the total workforce that is unemployed and actively seeking work, or new unemployment claims. "
+            f"Lower-than-expected readings indicate a tighter labor market and are generally bullish for {ccy}.",
+            "Labor Department",
+            "Weekly / Monthly",
+        )
+    if "rate" in t or "fomc" in t or "ecb" in t or "boe" in t or "boj" in t or "rba" in t or "rbnz" in t or "boc" in t or "snb" in t:
+        return (
+            f"Central bank monetary policy decision and interest rate statement for {ccy}. Interest rates are the primary driver "
+            f"of currency valuation: a hawkish tone or rate hike is typically bullish for {ccy}, while a dovish tone or cut is bearish.",
+            f"{ccy} Central Bank",
+            "Scheduled Meeting",
+        )
+    if "pmi" in t or "ism" in t:
+        return (
+            f"Purchasing Managers' Index surveys business executives on new orders, production, and employment. "
+            f"A reading above 50.0 signals expansion (bullish for {ccy}), while below 50.0 signals contraction (bearish).",
+            "S&P Global / ISM",
+            "Monthly",
+        )
+    if "retail sales" in t:
+        return (
+            f"Measures the total value of sales at the retail level, serving as a key gauge of consumer spending. "
+            f"A higher-than-forecast reading is typically bullish for {ccy}.",
+            "Census / Statistics Bureau",
+            "Monthly",
+        )
+    imp_txt = (impact or "Low").capitalize()
+    return (
+        f"Economic release for {ccy} ({imp_txt} impact). Compare the Actual value against Forecast and Previous: "
+        f"stronger-than-expected economic data generally supports {ccy}, while weaker readings tend to weigh on it.",
+        f"{ccy} Official Agency",
+        "Scheduled",
+    )
+
+
 def impact_bars_html(impact: str) -> str:
     imp = (impact or "").lower()
     if imp == "high":
@@ -449,12 +520,12 @@ def impact_bars_html(impact: str) -> str:
     if imp == "medium":
         return "<span class='eco-bars' title='Medium Impact'><span class='eco-bar' style='height:6px;background:#FF9800;'></span><span class='eco-bar' style='height:11px;background:#FF9800;'></span><span class='eco-bar' style='height:16px;background:#3a3f4b;'></span></span>"
     if imp == "holiday":
-        return "<span class='eco-bars' title='Holiday'><span class='eco-bar' style='height:6px;background:#8b949e;'></span><span class='eco-bar' style='height:11px;background:#3a3f4b;'></span><span class='eco-bar' style='height:16px;background:#3a3f4b;'></span></span>"
+        return "<span style='display:inline-block;margin-right:8px;font-size:16px;vertical-align:middle;' title='Holiday'>🏝️</span>"
     return "<span class='eco-bars' title='Low Impact'><span class='eco-bar' style='height:6px;background:#089981;'></span><span class='eco-bar' style='height:11px;background:#3a3f4b;'></span><span class='eco-bar' style='height:16px;background:#3a3f4b;'></span></span>"
 
 
 def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str, allowed_impacts: set):
-    """在新闻发布前 30 / 15 / 5 分钟发送 Discord 提醒（自动去重）。"""
+    """在新闻发布前 30 / 15 / 5 分钟各自动推送一次 Discord 提醒（同一节点不重复，三个节点各自都会发）。"""
     if not webhook_url or not webhook_url.strip():
         return
     if "eco_sent_alerts" not in st.session_state:
@@ -467,12 +538,12 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
             continue
         diff_min = (e["date_dt"] - cur_dt).total_seconds() / 60.0
         for bucket in (30, 15, 5):
-            if (bucket - 1.5) <= diff_min <= bucket:
+            if (bucket - 2.0) <= diff_min <= bucket:
                 key = f"{e['day_key']}|{e['title']}|{e['country']}|{bucket}"
                 if key in st.session_state["eco_sent_alerts"]:
                     continue
                 flag = FLAG_MAP.get(e["country"], "🌐")
-                imp_badge = {"high": "🔴 HIGH", "medium": "🟠 MEDIUM", "low": "🟢 LOW", "holiday": "⚪ HOLIDAY"}.get(imp, imp.upper())
+                imp_badge = {"high": "🔴 HIGH", "medium": "🟠 MEDIUM", "low": "🟢 LOW", "holiday": "🏝️ HOLIDAY"}.get(imp, imp.upper())
                 msg = (
                     f"⏰ **News Alert — In ~{bucket} Minutes**\n"
                     f"{imp_badge} | {flag} **{e['country']}** — **{e['title']}**\n"
@@ -516,7 +587,7 @@ def render_economic_calendar_page():
         eco_webhook = dc1.text_input("Discord Webhook URL", value="", type="password", key="eco_discord_webhook")
         eco_discord_on = dc2.checkbox("🔔 Enable Auto Alerts", value=False, key="eco_discord_enable")
         ic_d1, ic_d2, ic_d3, ic_d4 = st.columns(4)
-        d_hol = ic_d1.checkbox("⚪ Holiday", value=False, key="eco_d_hol")
+        d_hol = ic_d1.checkbox("🏝️ Holiday", value=False, key="eco_d_hol")
         d_low = ic_d2.checkbox("🟢 Low", value=False, key="eco_d_low")
         d_med = ic_d3.checkbox("🟠 Medium", value=True, key="eco_d_med")
         d_high = ic_d4.checkbox("🔴 High", value=True, key="eco_d_high")
@@ -531,7 +602,7 @@ def render_economic_calendar_page():
             discord_impacts.add("high")
         if eco_discord_on and eco_webhook.strip():
             check_and_send_eco_discord(events, cur_dt, eco_webhook, discord_impacts)
-            st.caption("✅ 已开启自动提醒：将在符合条件的新闻发布前 **30 分钟 / 15 分钟 / 5 分钟** 自动推送至 Discord（自动去重）。")
+            st.caption("✅ 已开启自动提醒：符合条件的新闻将在发布前 **30 分钟、15 分钟、5 分钟** 各自动推送一次至 Discord。")
 
     # 筛选器：日期（Mon-Fri）、Impact、Visibility、Instrument
     today_key = cur_dt.strftime("%Y-%m-%d")
@@ -558,7 +629,7 @@ def render_economic_calendar_page():
     with f_col1:
         st.markdown("**Impact**")
         ic1, ic2, ic3, ic4 = st.columns(4)
-        show_hol = ic1.checkbox("⚪ Holidays", value=True, key="eco_imp_hol")
+        show_hol = ic1.checkbox("🏝️ Holidays", value=True, key="eco_imp_hol")
         show_low = ic2.checkbox("🟢 Low", value=True, key="eco_imp_low")
         show_med = ic3.checkbox("🟠 Medium", value=True, key="eco_imp_med")
         show_high = ic4.checkbox("🔴 High", value=True, key="eco_imp_high")
@@ -596,40 +667,62 @@ def render_economic_calendar_page():
         st.info("该筛选条件下暂无新闻事件。")
         return
 
+    # 类似 FXStreet 可点击展开详情的表格样式
+    list_style = (
+        "<style>"
+        ".eco-hdr-row{display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;padding:12px 14px;background:#1e222d;color:#9da5b4;font-weight:600;font-size:13.5px;border-radius:10px 10px 0 0;border-bottom:1px solid #2a2e39;}"
+        ".eco-item{background:#131722;border-bottom:1px solid #222631;}"
+        ".eco-item summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;align-items:center;padding:12px 14px;color:#E6EDF3;font-size:14px;}"
+        ".eco-item summary::-webkit-details-marker{display:none;}"
+        ".eco-item summary:hover{background:rgba(255,255,255,0.05);}"
+        ".eco-detail-box{display:grid;grid-template-columns:2fr 1fr;gap:18px;padding:14px 18px 16px 28px;background:#181c28;border-top:1px dashed #2a2e39;color:#C9D1D9;font-size:13.5px;line-height:1.55;}"
+        ".eco-meta{display:grid;grid-template-columns:110px 1fr;row-gap:6px;font-size:13px;}"
+        ".eco-meta b{color:#E6EDF3;}"
+        "</style>"
+    )
+
     rows_html = ""
     for e in filtered:
         cd_text, is_exp = format_countdown(e["date_dt"], cur_dt)
-        tr_cls = "eco-expired" if is_exp else ""
+        exp_cls = " eco-expired" if is_exp else ""
         cd_html = f"<span class='eco-expired-txt'>{cd_text}</span>" if is_exp else f"<span class='eco-countdown'>{cd_text}</span>"
         flag = FLAG_MAP.get(e["country"], "🌐")
         actual_val = e["actual"]
         actual_html = f"<span class='eco-actual'>{actual_val}</span>" if actual_val not in ("", "-") else "-"
+        desc, src, freq = get_event_explanation(e["title"], e["country"], e["impact"])
         rows_html += (
-            f"<tr class='{tr_cls}'>"
-            f"<td>{impact_bars_html(e['impact'])}<b>{e['title']}</b></td>"
-            f"<td>{flag} <b>{e['country']}</b></td>"
-            f"<td><div style='font-weight:700;'>{e['time_12h']}</div><div>{cd_html}</div></td>"
-            f"<td>{e['forecast']}</td>"
-            f"<td>{actual_html}</td>"
-            f"<td>{e['previous']}</td>"
-            f"</tr>"
+            f"<details class='eco-item{exp_cls}'>"
+            f"<summary>"
+            f"<span>{impact_bars_html(e['impact'])}<b>{e['title']}</b> <span style='color:#6e7681;font-size:11px;'>▾</span></span>"
+            f"<span>{flag} <b>{e['country']}</b></span>"
+            f"<span><div style='font-weight:700;'>{e['time_12h']}</div><div>{cd_html}</div></span>"
+            f"<span>{e['forecast']}</span>"
+            f"<span>{actual_html}</span>"
+            f"<span>{e['previous']}</span>"
+            f"</summary>"
+            f"<div class='eco-detail-box'>"
+            f"<div>{desc}</div>"
+            f"<div class='eco-meta'>"
+            f"<b>Source:</b><span>{src}</span>"
+            f"<b>Frequency:</b><span>{freq}</span>"
+            f"<b>Release:</b><span>{e['time_12h']} MYT</span>"
+            f"</div>"
+            f"</div>"
+            f"</details>"
         )
 
-    table_html = (
-        "<table class='eco-table'>"
-        "<thead><tr>"
-        "<th>Description:</th>"
-        "<th>Instrument:</th>"
-        "<th>Date / Countdown (12H MYT):</th>"
-        "<th>Forecast:</th>"
-        "<th>Actual:</th>"
-        "<th>Previous:</th>"
-        "</tr></thead>"
-        f"<tbody>{rows_html}</tbody>"
-        "</table>"
+    hdr_html = (
+        "<div class='eco-hdr-row'>"
+        "<span>Description:</span>"
+        "<span>Instrument:</span>"
+        "<span>Date / Countdown (12H MYT):</span>"
+        "<span>Forecast:</span>"
+        "<span>Actual:</span>"
+        "<span>Previous:</span>"
+        "</div>"
     )
-    st.markdown(table_html, unsafe_allow_html=True)
-    st.caption("Source: Forex Factory · Cached 10 min to prevent rate limits (429) · Discord alerts fire at 30 / 15 / 5 min before release.")
+    st.markdown(list_style + hdr_html + rows_html, unsafe_allow_html=True)
+    st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release.")
 
 
 # ================= 原有工具函数 =================
