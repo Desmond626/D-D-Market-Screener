@@ -20,188 +20,205 @@ st.set_page_config(page_title="Forex Multi-Timeframe Screener", layout="wide")
 
 st.markdown(
     """
-    <style>
-    .screener-banner-1 {
-        background: linear-gradient(90deg, rgba(13, 122, 95, 0.22), rgba(24, 34, 48, 0.65));
-        border-left: 5px solid #089981;
-        padding: 10px 14px;
-        border-radius: 8px;
-        margin-bottom: 10px;
-    }
-    .screener-banner-2 {
-        background: linear-gradient(90deg, rgba(41, 98, 255, 0.22), rgba(24, 28, 48, 0.65));
-        border-left: 5px solid #448AFF;
-        padding: 10px 14px;
-        border-radius: 8px;
-        margin-bottom: 10px;
-    }
-    .pos-calc-banner {
-        background: linear-gradient(90deg, rgba(255, 152, 0, 0.20), rgba(28, 30, 42, 0.72));
-        border-left: 5px solid #FF9800;
-        padding: 10px 14px;
-        border-radius: 8px;
-        margin-bottom: 10px;
-    }
-    .eco-banner {
-        background: linear-gradient(90deg, rgba(41, 98, 255, 0.22), rgba(24, 34, 48, 0.72));
-        border-left: 5px solid #2962FF;
-        padding: 10px 14px;
-        border-radius: 8px;
-        margin-bottom: 12px;
-    }
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.pos-calc-block) {
-        background-color: rgba(24, 26, 36, 0.85);
-        border: 1.5px solid rgba(255, 152, 0, 0.48) !important;
-        border-radius: 14px !important;
-        padding: 14px 16px 18px 16px !important;
-        margin-bottom: 24px !important;
-    }
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-1) {
-        background-color: rgba(16, 28, 32, 0.72);
-        border: 1.5px solid rgba(8, 153, 129, 0.55) !important;
-        border-radius: 14px !important;
-        padding: 14px 16px 18px 16px !important;
-        margin-bottom: 24px !important;
-    }
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-2) {
-        background-color: rgba(20, 24, 42, 0.76);
-        border: 1.5px solid rgba(68, 138, 255, 0.58) !important;
-        border-radius: 14px !important;
-        padding: 14px 16px 18px 16px !important;
-        margin-top: 12px !important;
-        margin-bottom: 24px !important;
-    }
-    .ps-result-box {
-        background-color: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 6px;
-        padding: 8px 12px;
-        text-align: right;
-        font-family: monospace;
-        font-size: 15px;
-        font-weight: 700;
-        color: #E6EDF3;
-        min-height: 38px;
-    }
-    .ps-dir-badge {
-        border-radius: 8px;
-        padding: 8px 12px;
-        text-align: center;
-        font-size: 15px;
-        font-weight: 700;
-        margin-top: 26px;
-        min-height: 40px;
-    }
-    .ps-label {
-        font-size: 14px;
-        font-weight: 600;
-        color: #C9D1D9;
-        padding-top: 8px;
-    }
-    /* Economic Calendar Table */
-    .eco-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 14px;
-        background-color: #131722;
-        border-radius: 10px;
-        overflow: hidden;
-    }
-    .eco-table th {
-        background-color: #1e222d;
-        color: #9da5b4;
-        font-weight: 600;
-        text-align: left;
-        padding: 12px 14px;
-        border-bottom: 1px solid #2a2e39;
-    }
-    .eco-table td {
-        padding: 12px 14px;
-        border-bottom: 1px solid #222631;
-        color: #E6EDF3;
-        vertical-align: middle;
-    }
-    .eco-table tr:hover {
-        background-color: rgba(255, 255, 255, 0.04);
-    }
-    .eco-expired {
-        opacity: 0.45;
-    }
-    .eco-bars {
-        display: inline-flex;
-        align-items: flex-end;
-        gap: 2px;
-        margin-right: 10px;
-        height: 16px;
-        vertical-align: middle;
-    }
-    .eco-bar {
-        width: 4px;
-        border-radius: 1px;
-        display: inline-block;
-    }
-    .eco-countdown {
-        color: #2962FF;
-        font-weight: 600;
-        font-size: 12.5px;
-        font-family: monospace;
-    }
-    .eco-expired-txt {
-        color: #8b949e;
-        font-size: 12px;
-    }
-    .eco-actual {
-        font-weight: 700;
-        color: #00E5FF;
-    }
-    /* Live Session Cards */
-    .sess-card {
-        background: #1b202d;
-        border: 1px solid #2a2e39;
-        border-radius: 10px;
-        padding: 12px 14px;
-        text-align: center;
-    }
-    .sess-card-open {
-        background: rgba(8, 153, 129, 0.16);
-        border: 1.5px solid #089981;
-    }
-    .sess-timeline-row {
-        display: flex;
-        align-items: center;
-        margin: 8px 0;
-    }
-    .sess-name {
-        width: 110px;
-        font-weight: 600;
-        font-size: 13px;
-        color: #D1D4DC;
-    }
-    .sess-track {
-        position: relative;
-        flex: 1;
-        height: 22px;
-        background: #1e222d;
-        border-radius: 6px;
-        overflow: hidden;
-    }
-    .sess-fill {
-        position: absolute;
-        top: 0;
-        height: 100%;
-        border-radius: 4px;
-        opacity: 0.82;
-    }
-    .sess-now-line {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        width: 2px;
-        background: #F23645;
-        z-index: 10;
-    }
-    </style>
-    """,
+<style>
+.screener-banner-1 {
+    background: linear-gradient(90deg, rgba(13, 122, 95, 0.22), rgba(24, 34, 48, 0.65));
+    border-left: 5px solid #089981;
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 10px;
+}
+.screener-banner-2 {
+    background: linear-gradient(90deg, rgba(41, 98, 255, 0.22), rgba(24, 28, 48, 0.65));
+    border-left: 5px solid #448AFF;
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 10px;
+}
+.pos-calc-banner {
+    background: linear-gradient(90deg, rgba(255, 152, 0, 0.20), rgba(28, 30, 42, 0.72));
+    border-left: 5px solid #FF9800;
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 10px;
+}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.pos-calc-block) {
+    background-color: rgba(24, 26, 36, 0.85);
+    border: 1.5px solid rgba(255, 152, 0, 0.48) !important;
+    border-radius: 14px !important;
+    padding: 14px 16px 18px 16px !important;
+    margin-bottom: 24px !important;
+}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-1) {
+    background-color: rgba(16, 28, 32, 0.72);
+    border: 1.5px solid rgba(8, 153, 129, 0.55) !important;
+    border-radius: 14px !important;
+    padding: 14px 16px 18px 16px !important;
+    margin-bottom: 24px !important;
+}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-2) {
+    background-color: rgba(20, 24, 42, 0.76);
+    border: 1.5px solid rgba(68, 138, 255, 0.58) !important;
+    border-radius: 14px !important;
+    padding: 14px 16px 18px 16px !important;
+    margin-top: 12px !important;
+    margin-bottom: 24px !important;
+}
+.ps-result-box {
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 6px;
+    padding: 8px 12px;
+    text-align: right;
+    font-family: monospace;
+    font-size: 15px;
+    font-weight: 700;
+    color: #E6EDF3;
+    min-height: 38px;
+}
+.ps-dir-badge {
+    border-radius: 8px;
+    padding: 8px 12px;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 700;
+    margin-top: 26px;
+    min-height: 40px;
+}
+.ps-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #C9D1D9;
+    padding-top: 8px;
+}
+/* Classic Sessions Chart (Image 2 Style) */
+.ff-sess-wrap {
+    border: 1px solid #9aa4b2;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #f4f6f9;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin-bottom: 12px;
+}
+.ff-sess-header {
+    background: #35507d;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 18px;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.ff-sess-axis {
+    background: #758ab0;
+    color: #ffffff;
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.ff-sess-body {
+    position: relative;
+    padding: 16px 0 18px 0;
+    min-height: 185px;
+    background: #f4f6f9;
+}
+.ff-sess-now {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background: rgba(117, 212, 117, 0.85);
+    z-index: 2;
+}
+.ff-sess-row {
+    position: relative;
+    height: 32px;
+    margin: 7px 0;
+    z-index: 3;
+}
+.ff-sess-bar {
+    position: absolute;
+    top: 0;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    border-radius: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.ff-bar-open {
+    background: #77d477;
+    color: #ffffff;
+    border: 1px solid #63bd63;
+}
+.ff-bar-closed {
+    background: #cfd6e3;
+    color: #111827;
+    border: 1px solid #a7b4c9;
+}
+/* Economic Calendar Table */
+.eco-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    background-color: #131722;
+    border-radius: 10px;
+    overflow: hidden;
+}
+.eco-table th {
+    background-color: #1e222d;
+    color: #9da5b4;
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 14px;
+    border-bottom: 1px solid #2a2e39;
+}
+.eco-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid #222631;
+    color: #E6EDF3;
+    vertical-align: middle;
+}
+.eco-table tr:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+}
+.eco-expired {
+    opacity: 0.45;
+}
+.eco-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    margin-right: 10px;
+    height: 16px;
+    vertical-align: middle;
+}
+.eco-bar {
+    width: 4px;
+    border-radius: 1px;
+    display: inline-block;
+}
+.eco-countdown {
+    color: #448AFF;
+    font-weight: 600;
+    font-size: 12.5px;
+    font-family: monospace;
+}
+.eco-expired-txt {
+    color: #8b949e;
+    font-size: 12px;
+}
+.eco-actual {
+    font-weight: 700;
+    color: #00E5FF;
+}
+</style>
+""",
     unsafe_allow_html=True,
 )
 
@@ -330,93 +347,61 @@ def to_myt_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-# ================= Live Market Session 模块 =================
+# ================= Live Market Session（图 2 经典横向时间轴样式）=================
 def render_live_sessions(cur_dt: datetime):
-    st.markdown(
-        f"<div class='eco-banner'><h3 style='margin:0;'>🌍 Live Forex Market Sessions · {cur_dt.strftime('%I:%M:%S %p')} MYT (UTC+8)</h3></div>",
-        unsafe_allow_html=True,
-    )
-    # 按 MYT (UTC+8) 的常见交易时段（标准冬令时近似：Sydney 05-14, Tokyo 08-17, London 16-01, New York 21-06）
-    sessions = [
-        {"name": "Sydney", "flag": "🇦🇺", "start": 5, "end": 14, "color": "#00BCD4"},
-        {"name": "Tokyo", "flag": "🇯🇵", "start": 8, "end": 17, "color": "#E040FB"},
-        {"name": "London", "flag": "🇬🇧", "start": 16, "end": 25, "color": "#089981"},
-        {"name": "New York", "flag": "🇺🇸", "start": 21, "end": 30, "color": "#FF9800"},
-    ]
+    # 时间轴范围固定从 6am MYT 到 次日 6am MYT（共 24 小时），与图 2（7am..5am）一致
+    origin_h = 6.0
     now_h = cur_dt.hour + cur_dt.minute / 60.0 + cur_dt.second / 3600.0
-    now_pct = (now_h / 24.0) * 100.0
+    rel_now = (now_h - origin_h) % 24.0
+    now_pct = (rel_now / 24.0) * 100.0
 
-    cols = st.columns(4)
-    for idx, s in enumerate(sessions):
-        st_h, en_h = s["start"], s["end"]
-        is_open = (st_h <= now_h < en_h) or (en_h > 24 and now_h < (en_h - 24))
-        if is_open:
-            end_today = en_h if en_h <= 24 else (en_h if now_h >= st_h else en_h - 24)
-            rem_h = end_today - now_h
-            rem_str = f"Closes in {int(rem_h)}h {int((rem_h % 1) * 60)}m"
-            status_html = "<span style='color:#26a69a;font-weight:700;'>🟢 OPEN</span>"
-            card_cls = "sess-card sess-card-open"
-        else:
-            diff_h = st_h - now_h if st_h > now_h else (st_h + 24 - now_h)
-            rem_str = f"Opens in {int(diff_h)}h {int((diff_h % 1) * 60)}m"
-            status_html = "<span style='color:#8b949e;font-weight:600;'>⚪ CLOSED</span>"
-            card_cls = "sess-card"
+    sessions = [
+        {"name": "Sydney", "tz": "Australia/Sydney", "start": 6.0, "end": 15.0},
+        {"name": "Tokyo", "tz": "Asia/Tokyo", "start": 8.0, "end": 17.0},
+        {"name": "London", "tz": "Europe/London", "start": 16.0, "end": 25.0},
+        {"name": "New York", "tz": "America/New_York", "start": 21.0, "end": 30.0},
+    ]
 
-        s_disp = f"{st_h % 24:02d}:00"
-        e_disp = f"{en_h % 24:02d}:00"
-        with cols[idx]:
-            st.markdown(
-                f"""
-                <div class="{card_cls}">
-                    <div style="font-size:16px;font-weight:700;">{s['flag']} {s['name']}</div>
-                    <div style="margin:4px 0;">{status_html}</div>
-                    <div style="font-size:12px;color:#9da5b4;">{s_disp} – {e_disp} MYT</div>
-                    <div style="font-size:11.5px;color:#FFD54F;margin-top:3px;">{rem_str}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+    axis_labels = ["7am", "9am", "11am", "1pm", "3pm", "5pm", "7pm", "9pm", "11pm", "1am", "3am", "5am"]
+    axis_html = "".join([f"<span>{lbl}</span>" for lbl in axis_labels])
 
-    # 24 小时进度条时间轴
-    tl_html = "<div style='margin-top:14px;background:#131722;padding:12px 16px;border-radius:10px;border:1px solid #2a2e39;'>"
+    rows_html = ""
     for s in sessions:
         st_h, en_h = s["start"], s["end"]
-        bars = ""
-        if en_h <= 24:
-            left_p = (st_h / 24.0) * 100.0
-            width_p = ((en_h - st_h) / 24.0) * 100.0
-            bars += f"<div class='sess-fill' style='left:{left_p:.2f}%;width:{width_p:.2f}%;background:{s['color']};'></div>"
-        else:
-            left_p1 = (st_h / 24.0) * 100.0
-            width_p1 = ((24.0 - st_h) / 24.0) * 100.0
-            width_p2 = ((en_h - 24.0) / 24.0) * 100.0
-            bars += f"<div class='sess-fill' style='left:{left_p1:.2f}%;width:{width_p1:.2f}%;background:{s['color']};'></div>"
-            bars += f"<div class='sess-fill' style='left:0%;width:{width_p2:.2f}%;background:{s['color']};'></div>"
+        local_t = cur_dt.astimezone(ZoneInfo(s["tz"])).strftime("%-I:%M%p local").lower()
+        is_open = (st_h <= now_h < en_h) or (en_h > 24 and now_h < (en_h - 24))
+        bar_cls = "ff-sess-bar ff-bar-open" if is_open else "ff-sess-bar ff-bar-closed"
 
-        tl_html += f"""
-        <div class='sess-timeline-row'>
-            <div class='sess-name'>{s['flag']} {s['name']}</div>
-            <div class='sess-track'>
-                {bars}
-                <div class='sess-now-line' style='left:{now_pct:.2f}%;'></div>
-            </div>
-        </div>
-        """
-    # 刻度
-    tl_html += """
-    <div style='display:flex;justify-content:space-between;margin-left:110px;font-size:11px;color:#8b949e;margin-top:4px;'>
-        <span>12 AM</span><span>3 AM</span><span>6 AM</span><span>9 AM</span>
-        <span>12 PM</span><span>3 PM</span><span>6 PM</span><span>9 PM</span><span>12 AM</span>
-    </div>
-    </div>
-    """
-    st.markdown(tl_html, unsafe_allow_html=True)
+        rel_start = (st_h - origin_h) % 24.0
+        dur = en_h - st_h
+        left_p = (rel_start / 24.0) * 100.0
+        width_p = (dur / 24.0) * 100.0
+        if left_p + width_p > 100.0:
+            width_p = 100.0 - left_p
+
+        rows_html += (
+            f"<div class='ff-sess-row'>"
+            f"<div class='{bar_cls}' style='left:{left_p:.2f}%;width:{width_p:.2f}%;'>"
+            f"<b>{s['name']}</b>&nbsp;&nbsp;{local_t}"
+            f"</div></div>"
+        )
+
+    html = (
+        f"<div class='ff-sess-wrap'>"
+        f"<div class='ff-sess-header'><span>Sessions</span><span style='font-size:13px;font-weight:500;'>{cur_dt.strftime('%I:%M:%S %p')} MYT</span></div>"
+        f"<div class='ff-sess-axis'>{axis_html}</div>"
+        f"<div class='ff-sess-body'>"
+        f"<div class='ff-sess-now' style='left:{now_pct:.2f}%;'></div>"
+        f"{rows_html}"
+        f"</div></div>"
+    )
+    st.markdown(html, unsafe_allow_html=True)
 
 
 # ================= Economic Calendar 模块 =================
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=600)
 def fetch_economic_calendar():
-    """从 Forex Factory 公开 JSON 拉取本周财经日历（含 Forecast, Previous, Actual）。"""
+    """从 Forex Factory 公开 JSON 拉取本周财经日历（缓存 10 分钟防止 429）。"""
     url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
     headers = {"User-Agent": "Mozilla/5.0"}
     try:
@@ -460,36 +445,46 @@ def format_countdown(target_dt: datetime, now_dt: datetime):
 def impact_bars_html(impact: str) -> str:
     imp = (impact or "").lower()
     if imp == "high":
-        return (
-            "<span class='eco-bars' title='High Impact'>"
-            "<span class='eco-bar' style='height:6px;background:#F23645;'></span>"
-            "<span class='eco-bar' style='height:11px;background:#F23645;'></span>"
-            "<span class='eco-bar' style='height:16px;background:#F23645;'></span>"
-            "</span>"
-        )
+        return "<span class='eco-bars' title='High Impact'><span class='eco-bar' style='height:6px;background:#F23645;'></span><span class='eco-bar' style='height:11px;background:#F23645;'></span><span class='eco-bar' style='height:16px;background:#F23645;'></span></span>"
     if imp == "medium":
-        return (
-            "<span class='eco-bars' title='Medium Impact'>"
-            "<span class='eco-bar' style='height:6px;background:#FF9800;'></span>"
-            "<span class='eco-bar' style='height:11px;background:#FF9800;'></span>"
-            "<span class='eco-bar' style='height:16px;background:#3a3f4b;'></span>"
-            "</span>"
-        )
+        return "<span class='eco-bars' title='Medium Impact'><span class='eco-bar' style='height:6px;background:#FF9800;'></span><span class='eco-bar' style='height:11px;background:#FF9800;'></span><span class='eco-bar' style='height:16px;background:#3a3f4b;'></span></span>"
     if imp == "holiday":
-        return (
-            "<span class='eco-bars' title='Holiday'>"
-            "<span class='eco-bar' style='height:6px;background:#8b949e;'></span>"
-            "<span class='eco-bar' style='height:11px;background:#3a3f4b;'></span>"
-            "<span class='eco-bar' style='height:16px;background:#3a3f4b;'></span>"
-            "</span>"
-        )
-    return (
-        "<span class='eco-bars' title='Low Impact'>"
-        "<span class='eco-bar' style='height:6px;background:#089981;'></span>"
-        "<span class='eco-bar' style='height:11px;background:#3a3f4b;'></span>"
-        "<span class='eco-bar' style='height:16px;background:#3a3f4b;'></span>"
-        "</span>"
-    )
+        return "<span class='eco-bars' title='Holiday'><span class='eco-bar' style='height:6px;background:#8b949e;'></span><span class='eco-bar' style='height:11px;background:#3a3f4b;'></span><span class='eco-bar' style='height:16px;background:#3a3f4b;'></span></span>"
+    return "<span class='eco-bars' title='Low Impact'><span class='eco-bar' style='height:6px;background:#089981;'></span><span class='eco-bar' style='height:11px;background:#3a3f4b;'></span><span class='eco-bar' style='height:16px;background:#3a3f4b;'></span></span>"
+
+
+def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str, allowed_impacts: set):
+    """在新闻发布前 30 / 15 / 5 分钟发送 Discord 提醒（自动去重）。"""
+    if not webhook_url or not webhook_url.strip():
+        return
+    if "eco_sent_alerts" not in st.session_state:
+        st.session_state["eco_sent_alerts"] = set()
+    webhook_url = webhook_url.strip()
+
+    for e in events:
+        imp = (e["impact"] or "low").lower()
+        if imp not in allowed_impacts:
+            continue
+        diff_min = (e["date_dt"] - cur_dt).total_seconds() / 60.0
+        for bucket in (30, 15, 5):
+            if (bucket - 1.5) <= diff_min <= bucket:
+                key = f"{e['day_key']}|{e['title']}|{e['country']}|{bucket}"
+                if key in st.session_state["eco_sent_alerts"]:
+                    continue
+                flag = FLAG_MAP.get(e["country"], "🌐")
+                imp_badge = {"high": "🔴 HIGH", "medium": "🟠 MEDIUM", "low": "🟢 LOW", "holiday": "⚪ HOLIDAY"}.get(imp, imp.upper())
+                msg = (
+                    f"⏰ **News Alert — In ~{bucket} Minutes**\n"
+                    f"{imp_badge} | {flag} **{e['country']}** — **{e['title']}**\n"
+                    f"Time: `{e['time_12h']} MYT`\n"
+                    f"Forecast: `{e['forecast']}` | Previous: `{e['previous']}` | Actual: `{e['actual']}`"
+                )
+                try:
+                    requests.post(webhook_url, json={"content": msg}, timeout=15)
+                    st.session_state["eco_sent_alerts"].add(key)
+                    time.sleep(0.3)
+                except Exception:
+                    pass
 
 
 def render_economic_calendar_page():
@@ -506,9 +501,37 @@ def render_economic_calendar_page():
             st.rerun()
 
     events, err = fetch_economic_calendar()
-    if err:
+    if events:
+        st.session_state["eco_last_events"] = events
+    elif st.session_state.get("eco_last_events"):
+        events = st.session_state["eco_last_events"]
+        st.info("ℹ️ 数据源暂被限流 (429)，已自动显示上一次缓存的财经日历数据。")
+    elif err:
         st.warning(f"无法连接到财经日历数据源 ({err})，请稍后点击 Refresh Calendar 重试。")
         return
+
+    # Discord 提醒控制区
+    with st.expander("🔔 Send to Discord (30 / 15 / 5 min before news)", expanded=False):
+        dc1, dc2 = st.columns([2.2, 1.0])
+        eco_webhook = dc1.text_input("Discord Webhook URL", value="", type="password", key="eco_discord_webhook")
+        eco_discord_on = dc2.checkbox("🔔 Enable Auto Alerts", value=False, key="eco_discord_enable")
+        ic_d1, ic_d2, ic_d3, ic_d4 = st.columns(4)
+        d_hol = ic_d1.checkbox("⚪ Holiday", value=False, key="eco_d_hol")
+        d_low = ic_d2.checkbox("🟢 Low", value=False, key="eco_d_low")
+        d_med = ic_d3.checkbox("🟠 Medium", value=True, key="eco_d_med")
+        d_high = ic_d4.checkbox("🔴 High", value=True, key="eco_d_high")
+        discord_impacts = set()
+        if d_hol:
+            discord_impacts.add("holiday")
+        if d_low:
+            discord_impacts.add("low")
+        if d_med:
+            discord_impacts.add("medium")
+        if d_high:
+            discord_impacts.add("high")
+        if eco_discord_on and eco_webhook.strip():
+            check_and_send_eco_discord(events, cur_dt, eco_webhook, discord_impacts)
+            st.caption("✅ 已开启自动提醒：将在符合条件的新闻发布前 **30 分钟 / 15 分钟 / 5 分钟** 自动推送至 Discord（自动去重）。")
 
     # 筛选器：日期（Mon-Fri）、Impact、Visibility、Instrument
     today_key = cur_dt.strftime("%Y-%m-%d")
@@ -581,39 +604,32 @@ def render_economic_calendar_page():
         flag = FLAG_MAP.get(e["country"], "🌐")
         actual_val = e["actual"]
         actual_html = f"<span class='eco-actual'>{actual_val}</span>" if actual_val not in ("", "-") else "-"
-        rows_html += f"""
-        <tr class="{tr_cls}">
-            <td>{impact_bars_html(e['impact'])}<b>{e['title']}</b></td>
-            <td>{flag} <b>{e['country']}</b></td>
-            <td>
-                <div style="font-weight:700;">{e['time_12h']}</div>
-                <div>{cd_html}</div>
-            </td>
-            <td>{e['forecast']}</td>
-            <td>{actual_html}</td>
-            <td>{e['previous']}</td>
-        </tr>
-        """
+        rows_html += (
+            f"<tr class='{tr_cls}'>"
+            f"<td>{impact_bars_html(e['impact'])}<b>{e['title']}</b></td>"
+            f"<td>{flag} <b>{e['country']}</b></td>"
+            f"<td><div style='font-weight:700;'>{e['time_12h']}</div><div>{cd_html}</div></td>"
+            f"<td>{e['forecast']}</td>"
+            f"<td>{actual_html}</td>"
+            f"<td>{e['previous']}</td>"
+            f"</tr>"
+        )
 
-    table_html = f"""
-    <table class="eco-table">
-        <thead>
-            <tr>
-                <th>Description:</th>
-                <th>Instrument:</th>
-                <th>Date / Countdown (12H MYT):</th>
-                <th>Forecast:</th>
-                <th>Actual:</th>
-                <th>Previous:</th>
-            </tr>
-        </thead>
-        <tbody>
-            {rows_html}
-        </tbody>
-    </table>
-    """
+    table_html = (
+        "<table class='eco-table'>"
+        "<thead><tr>"
+        "<th>Description:</th>"
+        "<th>Instrument:</th>"
+        "<th>Date / Countdown (12H MYT):</th>"
+        "<th>Forecast:</th>"
+        "<th>Actual:</th>"
+        "<th>Previous:</th>"
+        "</tr></thead>"
+        f"<tbody>{rows_html}</tbody>"
+        "</table>"
+    )
     st.markdown(table_html, unsafe_allow_html=True)
-    st.caption("Source: Forex Factory · Countdown updates on refresh · Auto-refresh every 60s when Live Auto-Refresh is enabled.")
+    st.caption("Source: Forex Factory · Cached 10 min to prevent rate limits (429) · Discord alerts fire at 30 / 15 / 5 min before release.")
 
 
 # ================= 原有工具函数 =================
