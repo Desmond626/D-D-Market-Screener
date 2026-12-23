@@ -92,7 +92,6 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-2) {
     color: #C9D1D9;
     padding-top: 8px;
 }
-/* Classic Sessions Chart (Image 2 Style) */
 .ff-sess-wrap {
     border: 1px solid #9aa4b2;
     border-radius: 4px;
@@ -161,62 +160,6 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-2) {
     background: #cfd6e3;
     color: #111827;
     border: 1px solid #a7b4c9;
-}
-/* Economic Calendar Table */
-.eco-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 14px;
-    background-color: #131722;
-    border-radius: 10px;
-    overflow: hidden;
-}
-.eco-table th {
-    background-color: #1e222d;
-    color: #9da5b4;
-    font-weight: 600;
-    text-align: left;
-    padding: 12px 14px;
-    border-bottom: 1px solid #2a2e39;
-}
-.eco-table td {
-    padding: 12px 14px;
-    border-bottom: 1px solid #222631;
-    color: #E6EDF3;
-    vertical-align: middle;
-}
-.eco-table tr:hover {
-    background-color: rgba(255, 255, 255, 0.04);
-}
-.eco-expired {
-    opacity: 0.45;
-}
-.eco-bars {
-    display: inline-flex;
-    align-items: flex-end;
-    gap: 2px;
-    margin-right: 10px;
-    height: 16px;
-    vertical-align: middle;
-}
-.eco-bar {
-    width: 4px;
-    border-radius: 1px;
-    display: inline-block;
-}
-.eco-countdown {
-    color: #448AFF;
-    font-weight: 600;
-    font-size: 12.5px;
-    font-family: monospace;
-}
-.eco-expired-txt {
-    color: #8b949e;
-    font-size: 12px;
-}
-.eco-actual {
-    font-weight: 700;
-    color: #00E5FF;
 }
 </style>
 """,
@@ -348,9 +291,8 @@ def to_myt_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-# ================= Live Market Session（图 2 经典横向时间轴样式）=================
+# ================= Live Market Session（经典横向时间轴样式）=================
 def render_live_sessions(cur_dt: datetime):
-    # 时间轴范围固定从 6am MYT 到 次日 6am MYT（共 24 小时），与图 2（7am..5am）一致
     origin_h = 6.0
     now_h = cur_dt.hour + cur_dt.minute / 60.0 + cur_dt.second / 3600.0
     rel_now = (now_h - origin_h) % 24.0
@@ -402,7 +344,6 @@ def render_live_sessions(cur_dt: datetime):
 # ================= Economic Calendar 模块 =================
 @st.cache_data(ttl=600)
 def fetch_economic_calendar():
-    """从 Forex Factory 公开 JSON 拉取本周财经日历（缓存 10 分钟防止 429）。"""
     url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
     headers = {"User-Agent": "Mozilla/5.0"}
     try:
@@ -444,7 +385,6 @@ def format_countdown(target_dt: datetime, now_dt: datetime):
 
 
 def get_event_explanation(title: str, country: str, impact: str):
-    """根据新闻标题返回类似 FXStreet 的指标解释、来源与频率。"""
     t = (title or "").lower()
     ccy = (country or "ALL").upper()
     if "holiday" in t:
@@ -526,7 +466,6 @@ def impact_bars_html(impact: str) -> str:
 
 
 def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str, allowed_impacts: set):
-    """在新闻发布前 30 / 15 / 5 分钟各自动推送一次 Discord 提醒（同一节点不重复，三个节点各自都会发）。"""
     if not webhook_url or not webhook_url.strip():
         return
     if "eco_sent_alerts" not in st.session_state:
@@ -582,7 +521,6 @@ def render_economic_calendar_page():
         st.warning(f"无法连接到财经日历数据源 ({err})，请稍后点击 Refresh Calendar 重试。")
         return
 
-    # Discord 提醒控制区
     with st.expander("🔔 Send to Discord (30 / 15 / 5 min before news)", expanded=False):
         dc1, dc2 = st.columns([2.2, 1.0])
         eco_webhook = dc1.text_input("Discord Webhook URL", value="", type="password", key="eco_discord_webhook")
@@ -605,7 +543,6 @@ def render_economic_calendar_page():
             check_and_send_eco_discord(events, cur_dt, eco_webhook, discord_impacts)
             st.caption("✅ 已开启自动提醒：符合条件的新闻将在发布前 **30 分钟、15 分钟、5 分钟** 各自动推送一次至 Discord。")
 
-    # 筛选器：日期（Mon-Fri）、Impact、Visibility、Instrument
     today_key = cur_dt.strftime("%Y-%m-%d")
     monday = cur_dt - timedelta(days=cur_dt.weekday())
     week_days = [monday + timedelta(days=i) for i in range(5)]
@@ -668,8 +605,7 @@ def render_economic_calendar_page():
         st.info("该筛选条件下暂无新闻事件。")
         return
 
-    # 类似 FXStreet 可点击展开详情的表格样式
-   list_style = (
+    list_style = (
         "<style>"
         "body{margin:0;padding:0;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}"
         ".eco-hdr-row{display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;padding:12px 14px;background:#1e222d;color:#9da5b4;font-weight:600;font-size:13.5px;border-radius:10px 10px 0 0;border-bottom:1px solid #2a2e39;}"
