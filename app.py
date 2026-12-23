@@ -1,7 +1,7 @@
 import io
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
@@ -41,6 +41,13 @@ st.markdown(
         padding: 10px 14px;
         border-radius: 8px;
         margin-bottom: 10px;
+    }
+    .eco-banner {
+        background: linear-gradient(90deg, rgba(41, 98, 255, 0.22), rgba(24, 34, 48, 0.72));
+        border-left: 5px solid #2962FF;
+        padding: 10px 14px;
+        border-radius: 8px;
+        margin-bottom: 12px;
     }
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.pos-calc-block) {
         background-color: rgba(24, 26, 36, 0.85);
@@ -91,19 +98,151 @@ st.markdown(
         color: #C9D1D9;
         padding-top: 8px;
     }
+    /* Economic Calendar Table */
+    .eco-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+        background-color: #131722;
+        border-radius: 10px;
+        overflow: hidden;
+    }
+    .eco-table th {
+        background-color: #1e222d;
+        color: #9da5b4;
+        font-weight: 600;
+        text-align: left;
+        padding: 12px 14px;
+        border-bottom: 1px solid #2a2e39;
+    }
+    .eco-table td {
+        padding: 12px 14px;
+        border-bottom: 1px solid #222631;
+        color: #E6EDF3;
+        vertical-align: middle;
+    }
+    .eco-table tr:hover {
+        background-color: rgba(255, 255, 255, 0.04);
+    }
+    .eco-expired {
+        opacity: 0.45;
+    }
+    .eco-bars {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        margin-right: 10px;
+        height: 16px;
+        vertical-align: middle;
+    }
+    .eco-bar {
+        width: 4px;
+        border-radius: 1px;
+        display: inline-block;
+    }
+    .eco-countdown {
+        color: #2962FF;
+        font-weight: 600;
+        font-size: 12.5px;
+        font-family: monospace;
+    }
+    .eco-expired-txt {
+        color: #8b949e;
+        font-size: 12px;
+    }
+    .eco-actual {
+        font-weight: 700;
+        color: #00E5FF;
+    }
+    /* Live Session Cards */
+    .sess-card {
+        background: #1b202d;
+        border: 1px solid #2a2e39;
+        border-radius: 10px;
+        padding: 12px 14px;
+        text-align: center;
+    }
+    .sess-card-open {
+        background: rgba(8, 153, 129, 0.16);
+        border: 1.5px solid #089981;
+    }
+    .sess-timeline-row {
+        display: flex;
+        align-items: center;
+        margin: 8px 0;
+    }
+    .sess-name {
+        width: 110px;
+        font-weight: 600;
+        font-size: 13px;
+        color: #D1D4DC;
+    }
+    .sess-track {
+        position: relative;
+        flex: 1;
+        height: 22px;
+        background: #1e222d;
+        border-radius: 6px;
+        overflow: hidden;
+    }
+    .sess-fill {
+        position: absolute;
+        top: 0;
+        height: 100%;
+        border-radius: 4px;
+        opacity: 0.82;
+    }
+    .sess-now-line {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: #F23645;
+        z-index: 10;
+    }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-st.title("📊 Forex Multi-Timeframe Screener")
-st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Position Size Calculator · Dual Long & Short Setup Screeners · Timezone: MYT (UTC+8)")
+# ================= 顶部导航栏 =================
+if "active_page" not in st.session_state:
+    st.session_state["active_page"] = "Tools"
+
+nav_title_col, nav_btn1, nav_btn2 = st.columns([3.5, 1.0, 1.25])
+with nav_title_col:
+    st.title("📊 Forex Multi-Timeframe Screener")
+with nav_btn1:
+    st.write("")
+    if st.button(
+        "🛠️ Tools",
+        type="primary" if st.session_state["active_page"] == "Tools" else "secondary",
+        use_container_width=True,
+    ):
+        st.session_state["active_page"] = "Tools"
+        st.rerun()
+with nav_btn2:
+    st.write("")
+    if st.button(
+        "📅 Economic Calendar",
+        type="primary" if st.session_state["active_page"] == "Calendar" else "secondary",
+        use_container_width=True,
+    ):
+        st.session_state["active_page"] = "Calendar"
+        st.rerun()
+
+st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Position Size Calculator · Dual Long & Short Screeners · Live Sessions & Economic Calendar · Timezone: MYT (UTC+8)")
 st.markdown("---")
 
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
 CURRENCY_COLORS = {
     "EUR": "#2962FF", "USD": "#F23645", "GBP": "#00BCD4", "JPY": "#E040FB",
     "AUD": "#FF9800", "NZD": "#9C27B0", "CAD": "#4CAF50", "CHF": "#81C784"
+}
+FLAG_MAP = {
+    "USD": "🇺🇸", "EUR": "🇪🇺", "GBP": "🇬🇧", "JPY": "🇯🇵",
+    "AUD": "🇦🇺", "NZD": "🇳🇿", "CAD": "🇨🇦", "CHF": "🇨🇭",
+    "CNY": "🇨🇳", "ALL": "🌐"
 }
 STRENGTH_PAIRS = [
     "EURUSD=X", "GBPUSD=X", "AUDUSD=X", "NZDUSD=X", "USDCAD=X", "USDCHF=X", "USDJPY=X",
@@ -133,7 +272,6 @@ LEVEL_TARGET_OPS = {
     "Rejected on EMA 6 / EMA 18", "Rejected on EMA 20"
 }
 
-# Screener - 1 Default Rules (LONG / SHORT)
 DEFAULT_LONG_RULES_1 = [
     {"tf": "15m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "15m", "left_ind": "Price (Close)", "left_period": 1, "op": "Price Support On (Bounce / Touch)", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
@@ -154,7 +292,6 @@ DEFAULT_SHORT_RULES_1 = [
     {"tf": "1h", "left_ind": "Price (Close)", "left_period": 1, "op": "Rejected on EMA 6 / EMA 18", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 18, "fixed_val": 0.0},
 ]
 
-# Screener - 2 Default Rules (LONG / SHORT)
 DEFAULT_LONG_RULES_2 = [
     {"tf": "30m", "left_ind": "EMA", "left_period": 50, "op": ">", "right_mode": "Indicator", "right_ind": "SMA", "right_period": 200, "fixed_val": 0.0},
     {"tf": "30m", "left_ind": "Price (Close)", "left_period": 1, "op": "Support on EMA 20", "right_mode": "Indicator", "right_ind": "EMA", "right_period": 50, "fixed_val": 0.0},
@@ -193,6 +330,293 @@ def to_myt_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+# ================= Live Market Session 模块 =================
+def render_live_sessions(cur_dt: datetime):
+    st.markdown(
+        f"<div class='eco-banner'><h3 style='margin:0;'>🌍 Live Forex Market Sessions · {cur_dt.strftime('%I:%M:%S %p')} MYT (UTC+8)</h3></div>",
+        unsafe_allow_html=True,
+    )
+    # 按 MYT (UTC+8) 的常见交易时段（标准冬令时近似：Sydney 05-14, Tokyo 08-17, London 16-01, New York 21-06）
+    sessions = [
+        {"name": "Sydney", "flag": "🇦🇺", "start": 5, "end": 14, "color": "#00BCD4"},
+        {"name": "Tokyo", "flag": "🇯🇵", "start": 8, "end": 17, "color": "#E040FB"},
+        {"name": "London", "flag": "🇬🇧", "start": 16, "end": 25, "color": "#089981"},
+        {"name": "New York", "flag": "🇺🇸", "start": 21, "end": 30, "color": "#FF9800"},
+    ]
+    now_h = cur_dt.hour + cur_dt.minute / 60.0 + cur_dt.second / 3600.0
+    now_pct = (now_h / 24.0) * 100.0
+
+    cols = st.columns(4)
+    for idx, s in enumerate(sessions):
+        st_h, en_h = s["start"], s["end"]
+        is_open = (st_h <= now_h < en_h) or (en_h > 24 and now_h < (en_h - 24))
+        if is_open:
+            end_today = en_h if en_h <= 24 else (en_h if now_h >= st_h else en_h - 24)
+            rem_h = end_today - now_h
+            rem_str = f"Closes in {int(rem_h)}h {int((rem_h % 1) * 60)}m"
+            status_html = "<span style='color:#26a69a;font-weight:700;'>🟢 OPEN</span>"
+            card_cls = "sess-card sess-card-open"
+        else:
+            diff_h = st_h - now_h if st_h > now_h else (st_h + 24 - now_h)
+            rem_str = f"Opens in {int(diff_h)}h {int((diff_h % 1) * 60)}m"
+            status_html = "<span style='color:#8b949e;font-weight:600;'>⚪ CLOSED</span>"
+            card_cls = "sess-card"
+
+        s_disp = f"{st_h % 24:02d}:00"
+        e_disp = f"{en_h % 24:02d}:00"
+        with cols[idx]:
+            st.markdown(
+                f"""
+                <div class="{card_cls}">
+                    <div style="font-size:16px;font-weight:700;">{s['flag']} {s['name']}</div>
+                    <div style="margin:4px 0;">{status_html}</div>
+                    <div style="font-size:12px;color:#9da5b4;">{s_disp} – {e_disp} MYT</div>
+                    <div style="font-size:11.5px;color:#FFD54F;margin-top:3px;">{rem_str}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    # 24 小时进度条时间轴
+    tl_html = "<div style='margin-top:14px;background:#131722;padding:12px 16px;border-radius:10px;border:1px solid #2a2e39;'>"
+    for s in sessions:
+        st_h, en_h = s["start"], s["end"]
+        bars = ""
+        if en_h <= 24:
+            left_p = (st_h / 24.0) * 100.0
+            width_p = ((en_h - st_h) / 24.0) * 100.0
+            bars += f"<div class='sess-fill' style='left:{left_p:.2f}%;width:{width_p:.2f}%;background:{s['color']};'></div>"
+        else:
+            left_p1 = (st_h / 24.0) * 100.0
+            width_p1 = ((24.0 - st_h) / 24.0) * 100.0
+            width_p2 = ((en_h - 24.0) / 24.0) * 100.0
+            bars += f"<div class='sess-fill' style='left:{left_p1:.2f}%;width:{width_p1:.2f}%;background:{s['color']};'></div>"
+            bars += f"<div class='sess-fill' style='left:0%;width:{width_p2:.2f}%;background:{s['color']};'></div>"
+
+        tl_html += f"""
+        <div class='sess-timeline-row'>
+            <div class='sess-name'>{s['flag']} {s['name']}</div>
+            <div class='sess-track'>
+                {bars}
+                <div class='sess-now-line' style='left:{now_pct:.2f}%;'></div>
+            </div>
+        </div>
+        """
+    # 刻度
+    tl_html += """
+    <div style='display:flex;justify-content:space-between;margin-left:110px;font-size:11px;color:#8b949e;margin-top:4px;'>
+        <span>12 AM</span><span>3 AM</span><span>6 AM</span><span>9 AM</span>
+        <span>12 PM</span><span>3 PM</span><span>6 PM</span><span>9 PM</span><span>12 AM</span>
+    </div>
+    </div>
+    """
+    st.markdown(tl_html, unsafe_allow_html=True)
+
+
+# ================= Economic Calendar 模块 =================
+@st.cache_data(ttl=60)
+def fetch_economic_calendar():
+    """从 Forex Factory 公开 JSON 拉取本周财经日历（含 Forecast, Previous, Actual）。"""
+    url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        r = requests.get(url, headers=headers, timeout=15)
+        r.raise_for_status()
+        data = r.json()
+        events = []
+        for item in data:
+            dt_str = item.get("date", "")
+            try:
+                dt_obj = datetime.fromisoformat(dt_str.replace("Z", "+00:00")).astimezone(MYT_TZ)
+            except Exception:
+                continue
+            events.append({
+                "title": item.get("title", ""),
+                "country": item.get("country", "ALL"),
+                "date_dt": dt_obj,
+                "day_key": dt_obj.strftime("%Y-%m-%d"),
+                "time_12h": dt_obj.strftime("%I:%M %p %d/%m"),
+                "impact": item.get("impact", "Low"),
+                "forecast": item.get("forecast") or "-",
+                "actual": item.get("actual") or "-",
+                "previous": item.get("previous") or "-",
+            })
+        events.sort(key=lambda x: x["date_dt"])
+        return events, None
+    except Exception as e:
+        return [], str(e)
+
+
+def format_countdown(target_dt: datetime, now_dt: datetime):
+    diff_sec = (target_dt - now_dt).total_seconds()
+    if diff_sec <= 0:
+        return "Expired", True
+    hrs = int(diff_sec // 3600)
+    mins = int((diff_sec % 3600) // 60)
+    secs = int(diff_sec % 60)
+    return f"⏱ {hrs:02d}:{mins:02d}:{secs:02d}", False
+
+
+def impact_bars_html(impact: str) -> str:
+    imp = (impact or "").lower()
+    if imp == "high":
+        return (
+            "<span class='eco-bars' title='High Impact'>"
+            "<span class='eco-bar' style='height:6px;background:#F23645;'></span>"
+            "<span class='eco-bar' style='height:11px;background:#F23645;'></span>"
+            "<span class='eco-bar' style='height:16px;background:#F23645;'></span>"
+            "</span>"
+        )
+    if imp == "medium":
+        return (
+            "<span class='eco-bars' title='Medium Impact'>"
+            "<span class='eco-bar' style='height:6px;background:#FF9800;'></span>"
+            "<span class='eco-bar' style='height:11px;background:#FF9800;'></span>"
+            "<span class='eco-bar' style='height:16px;background:#3a3f4b;'></span>"
+            "</span>"
+        )
+    if imp == "holiday":
+        return (
+            "<span class='eco-bars' title='Holiday'>"
+            "<span class='eco-bar' style='height:6px;background:#8b949e;'></span>"
+            "<span class='eco-bar' style='height:11px;background:#3a3f4b;'></span>"
+            "<span class='eco-bar' style='height:16px;background:#3a3f4b;'></span>"
+            "</span>"
+        )
+    return (
+        "<span class='eco-bars' title='Low Impact'>"
+        "<span class='eco-bar' style='height:6px;background:#089981;'></span>"
+        "<span class='eco-bar' style='height:11px;background:#3a3f4b;'></span>"
+        "<span class='eco-bar' style='height:16px;background:#3a3f4b;'></span>"
+        "</span>"
+    )
+
+
+def render_economic_calendar_page():
+    cur_dt = now_myt()
+    render_live_sessions(cur_dt)
+    st.markdown("---")
+
+    hdr_l, hdr_r = st.columns([4, 1])
+    with hdr_l:
+        st.subheader(f"📅 Economic Calendar · {cur_dt.strftime('%A, %d/%m/%Y')} (MYT)")
+    with hdr_r:
+        if st.button("🔄 Refresh Calendar", use_container_width=True):
+            fetch_economic_calendar.clear()
+            st.rerun()
+
+    events, err = fetch_economic_calendar()
+    if err:
+        st.warning(f"无法连接到财经日历数据源 ({err})，请稍后点击 Refresh Calendar 重试。")
+        return
+
+    # 筛选器：日期（Mon-Fri）、Impact、Visibility、Instrument
+    today_key = cur_dt.strftime("%Y-%m-%d")
+    monday = cur_dt - timedelta(days=cur_dt.weekday())
+    week_days = [monday + timedelta(days=i) for i in range(5)]
+
+    if "eco_selected_day" not in st.session_state:
+        st.session_state["eco_selected_day"] = today_key
+
+    day_cols = st.columns(6)
+    with day_cols[0]:
+        if st.button("📍 Today", use_container_width=True, type="primary" if st.session_state["eco_selected_day"] == today_key else "secondary"):
+            st.session_state["eco_selected_day"] = today_key
+            st.rerun()
+    for i, d_obj in enumerate(week_days):
+        dk = d_obj.strftime("%Y-%m-%d")
+        lbl = d_obj.strftime("%a %d")
+        with day_cols[i + 1]:
+            if st.button(lbl, key=f"eco_day_{dk}", use_container_width=True, type="primary" if st.session_state["eco_selected_day"] == dk else "secondary"):
+                st.session_state["eco_selected_day"] = dk
+                st.rerun()
+
+    f_col1, f_col2, f_col3 = st.columns([2.2, 1.5, 1.3])
+    with f_col1:
+        st.markdown("**Impact**")
+        ic1, ic2, ic3, ic4 = st.columns(4)
+        show_hol = ic1.checkbox("⚪ Holidays", value=True, key="eco_imp_hol")
+        show_low = ic2.checkbox("🟢 Low", value=True, key="eco_imp_low")
+        show_med = ic3.checkbox("🟠 Medium", value=True, key="eco_imp_med")
+        show_high = ic4.checkbox("🔴 High", value=True, key="eco_imp_high")
+    with f_col2:
+        st.markdown("**Visibility**")
+        hide_past = st.checkbox("Hide past news", value=False, key="eco_hide_past")
+    with f_col3:
+        all_ccys = ["All"] + sorted(list({e["country"] for e in events if e["country"]}))
+        sel_ccy = st.selectbox("Instrument", all_ccys, key="eco_ccy")
+
+    allowed_impacts = set()
+    if show_hol:
+        allowed_impacts.add("holiday")
+    if show_low:
+        allowed_impacts.add("low")
+    if show_med:
+        allowed_impacts.add("medium")
+    if show_high:
+        allowed_impacts.add("high")
+
+    filtered = []
+    for e in events:
+        if e["day_key"] != st.session_state["eco_selected_day"]:
+            continue
+        if (e["impact"] or "low").lower() not in allowed_impacts:
+            continue
+        if sel_ccy != "All" and e["country"] != sel_ccy:
+            continue
+        _, is_exp = format_countdown(e["date_dt"], cur_dt)
+        if hide_past and is_exp:
+            continue
+        filtered.append(e)
+
+    if not filtered:
+        st.info("该筛选条件下暂无新闻事件。")
+        return
+
+    rows_html = ""
+    for e in filtered:
+        cd_text, is_exp = format_countdown(e["date_dt"], cur_dt)
+        tr_cls = "eco-expired" if is_exp else ""
+        cd_html = f"<span class='eco-expired-txt'>{cd_text}</span>" if is_exp else f"<span class='eco-countdown'>{cd_text}</span>"
+        flag = FLAG_MAP.get(e["country"], "🌐")
+        actual_val = e["actual"]
+        actual_html = f"<span class='eco-actual'>{actual_val}</span>" if actual_val not in ("", "-") else "-"
+        rows_html += f"""
+        <tr class="{tr_cls}">
+            <td>{impact_bars_html(e['impact'])}<b>{e['title']}</b></td>
+            <td>{flag} <b>{e['country']}</b></td>
+            <td>
+                <div style="font-weight:700;">{e['time_12h']}</div>
+                <div>{cd_html}</div>
+            </td>
+            <td>{e['forecast']}</td>
+            <td>{actual_html}</td>
+            <td>{e['previous']}</td>
+        </tr>
+        """
+
+    table_html = f"""
+    <table class="eco-table">
+        <thead>
+            <tr>
+                <th>Description:</th>
+                <th>Instrument:</th>
+                <th>Date / Countdown (12H MYT):</th>
+                <th>Forecast:</th>
+                <th>Actual:</th>
+                <th>Previous:</th>
+            </tr>
+        </thead>
+        <tbody>
+            {rows_html}
+        </tbody>
+    </table>
+    """
+    st.markdown(table_html, unsafe_allow_html=True)
+    st.caption("Source: Forex Factory · Countdown updates on refresh · Auto-refresh every 60s when Live Auto-Refresh is enabled.")
+
+
+# ================= 原有工具函数 =================
 def calc_rsi_series(close, period=14):
     delta = close.diff()
     gain = delta.clip(lower=0).ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
@@ -252,7 +676,6 @@ def get_live_csm_data():
 
 @st.cache_data(ttl=60)
 def get_live_pair_price(pair_clean: str):
-    """获取指定货币对的最新价位。"""
     ticker = f"{pair_clean}=X"
     try:
         df = yf.download(ticker, period="5d", interval="15m", progress=False)
@@ -270,7 +693,6 @@ def get_live_pair_price(pair_clean: str):
 
 @st.cache_data(ttl=120)
 def get_quote_to_usd_rate(quote: str, pair_clean: str, entry_price: float) -> float:
-    """返回 1 单位 quote 货币等于多少 USD，用于准确计算每手点值。"""
     quote = quote.upper()
     if quote == "USD":
         return 1.0
@@ -312,7 +734,6 @@ def parse_opt_float(s: str):
 
 
 def _apply_live_price_to_pair(pair_clean: str):
-    """把指定货币对的实时价位写入 Entry，SL 设为 Entry - 30 pips。"""
     quote = pair_clean[3:6]
     pip_size = 0.01 if quote == "JPY" else 0.0001
     decimals = 3 if quote == "JPY" else 5
@@ -332,7 +753,6 @@ def render_position_sizer():
             unsafe_allow_html=True,
         )
 
-        # 初始化默认状态
         if "ps_mode" not in st.session_state:
             st.session_state["ps_mode"] = "risk_usd"
         if "ps_pair" not in st.session_state:
@@ -348,7 +768,6 @@ def render_position_sizer():
         if "ps_lots" not in st.session_state:
             st.session_state["ps_lots"] = ""
 
-        # 首次加载或切换 Currency Pair 时，自动填入当下价位和低 30 pip 的止损价
         if st.session_state.get("ps_last_pair") != st.session_state["ps_pair"]:
             _apply_live_price_to_pair(st.session_state["ps_pair"])
 
@@ -378,7 +797,6 @@ def render_position_sizer():
             tp = parse_opt_float(tp_str)
             equity = parse_opt_float(equity_str)
 
-            # Direction 完全根据 Entry 和 Stop-Loss 自动判断
             if entry is not None and sl is not None:
                 if entry > sl:
                     direction = "Long"
@@ -399,7 +817,6 @@ def render_position_sizer():
         risk_usd_in = parse_opt_float(st.session_state.get("ps_risk_usd", ""))
         lots_in = parse_opt_float(st.session_state.get("ps_lots", ""))
 
-        # 计算每 1 标准手 (100,000 units) 的报价差值对应的 USD 金额
         quote = pair[3:6]
         pip_size = 0.01 if quote == "JPY" else 0.0001
         sl_dist = abs(entry - sl) if (entry is not None and sl is not None and abs(entry - sl) > 0) else None
@@ -452,31 +869,26 @@ def render_position_sizer():
             h_in.markdown("<div style='text-align:center;font-weight:700;'>Input</div>", unsafe_allow_html=True)
             h_res.markdown("<div style='text-align:center;font-weight:700;'>Result</div>", unsafe_allow_html=True)
 
-            # Risk, %
             r1_l, r1_i, r1_r = st.columns([1.15, 1.1, 1.1])
             r1_l.markdown("<div class='ps-label'>Risk, %:</div>", unsafe_allow_html=True)
             r1_i.text_input("Risk, % Input", key="ps_risk_pct", label_visibility="collapsed", placeholder="e.g., 1.00", on_change=_mark_mode, args=("risk_pct",))
             r1_r.markdown(f"<div class='ps-result-box'>{f'{res_risk_pct:.2f}%' if res_risk_pct is not None else '-'}</div>", unsafe_allow_html=True)
 
-            # Risk, USD
             r2_l, r2_i, r2_r = st.columns([1.15, 1.1, 1.1])
             r2_l.markdown("<div class='ps-label'>Risk, USD:</div>", unsafe_allow_html=True)
             r2_i.text_input("Risk, USD Input", key="ps_risk_usd", label_visibility="collapsed", placeholder="e.g., 50", on_change=_mark_mode, args=("risk_usd",))
             r2_r.markdown(f"<div class='ps-result-box'>{f'{res_risk_usd:,.2f}' if res_risk_usd is not None else '-'}</div>", unsafe_allow_html=True)
 
-            # Reward, USD
             r3_l, r3_i, r3_r = st.columns([1.15, 1.1, 1.1])
             r3_l.markdown("<div class='ps-label'>Reward, USD:</div>", unsafe_allow_html=True)
             r3_i.markdown(f"<div class='ps-result-box'>{f'{res_reward_usd:,.2f}' if res_reward_usd is not None else '-'}</div>", unsafe_allow_html=True)
             r3_r.markdown(f"<div class='ps-result-box'>{f'{res_reward_usd:,.2f}' if res_reward_usd is not None else '-'}</div>", unsafe_allow_html=True)
 
-            # Reward / Risk
             r4_l, r4_i, r4_r = st.columns([1.15, 1.1, 1.1])
             r4_l.markdown("<div class='ps-label'>Reward / Risk:</div>", unsafe_allow_html=True)
             r4_i.markdown("<div style='padding-top:8px;color:#8b949e;text-align:center;'>—</div>", unsafe_allow_html=True)
             r4_r.markdown(f"<div class='ps-result-box'>{f'{res_rr:.2f}' if res_rr is not None else '-'}</div>", unsafe_allow_html=True)
 
-            # Position Size (Lots)
             r5_l, r5_i, r5_r = st.columns([1.15, 1.1, 1.1])
             r5_l.markdown("<div class='ps-label'>Position size (Lots):</div>", unsafe_allow_html=True)
             r5_i.text_input("Position Size Input", key="ps_lots", label_visibility="collapsed", placeholder="Reverse calc", on_change=_mark_mode, args=("lots",))
@@ -566,40 +978,6 @@ def build_csm_discord_snapshot(df_mat, df_ac, tf_label):
     plt.close(fig)
     buf.seek(0)
     return buf.getvalue()
-
-
-csm_h1, csm_h2, csm_h3 = st.columns([3, 1, 1])
-with csm_h1:
-    st.subheader("⚡ Currency Strength Meter (M15 · H1 · H4 · D1)")
-with csm_h2:
-    auto_refresh = st.checkbox("🔴 Live Auto-Refresh (60s)", value=False)
-with csm_h3:
-    if st.button("🔄 Refresh Now"):
-        get_live_csm_data.clear()
-
-df_csm, curve_dfs = get_live_csm_data()
-col_mat, col_chart = st.columns([1.05, 1.95])
-with col_mat:
-    st.markdown("**Strength Matrix (0 - 100)**")
-    if not df_csm.empty:
-        def style_csm(val):
-            bg = "#0d7a5f" if val >= 60 else ("#8c9e2a" if val >= 52 else ("#c28e1d" if val >= 45 else "#b81d38"))
-            return f"background-color: {bg}; color: white; font-weight: bold;"
-        st.dataframe(df_csm.style.map(style_csm).format("{:.2f}"), use_container_width=True, height=345)
-
-with col_chart:
-    ch1, ch2 = st.columns([2, 1.5])
-    ch1.markdown("**Currency Relative Strength Curve (0 - 100) · MYT**")
-    sel_csm_tf = ch2.radio("Curve TF", ["M15", "H1", "H4", "D1"], index=1, horizontal=True, label_visibility="collapsed")
-    df_ac = curve_dfs.get(sel_csm_tf, pd.DataFrame())
-    if not df_ac.empty:
-        st.plotly_chart(build_csm_figure(df_ac), use_container_width=True)
-
-st.markdown("---")
-
-render_position_sizer()
-
-st.markdown("---")
 
 
 def compute_ind(df, ind, period):
@@ -792,7 +1170,7 @@ def render_mpf_candle_png(sym, df_c, tf_label, last_p, mas_to_show, side_tag, sc
     return buf.getvalue()
 
 
-def push_discord_matches(webhook_url, screener_num, side_label, items, mode_label, slot_str, chart_tf="15m", mas_to_show=None):
+def push_discord_matches(webhook_url, screener_num, side_label, items, mode_label, slot_str, df_csm, df_ac, sel_csm_tf, chart_tf="15m", mas_to_show=None):
     if not webhook_url or not webhook_url.strip() or not items:
         return
     webhook_url = webhook_url.strip()
@@ -889,7 +1267,7 @@ def get_cached_charts(tickers_tuple, tf):
     return fetch_tf_data(list(tickers_tuple), tf)
 
 
-def render_screener_block(screener_num: int, prefix: str, default_long: list, default_short: list, current_myt: datetime, slot_5m: str, slot_30m: str):
+def render_screener_block(screener_num: int, prefix: str, default_long: list, default_short: list, current_myt: datetime, slot_5m: str, slot_30m: str, df_csm, df_ac, sel_csm_tf):
     banner_cls = "screener-banner-1" if screener_num == 1 else "screener-banner-2"
     marker_cls = "screener-block-1" if screener_num == 1 else "screener-block-2"
 
@@ -900,7 +1278,6 @@ def render_screener_block(screener_num: int, prefix: str, default_long: list, de
             unsafe_allow_html=True,
         )
 
-        # 6 个按钮：Load LONG | Load SHORT | Default LONG | Default SHORT | Save LONG Setup | Save SHORT Setup
         mode_col1, mode_col2, mode_col3, mode_col4, mode_col5, mode_col6 = st.columns([1.15, 1.15, 1.25, 1.25, 1.3, 1.3])
         with mode_col1:
             if st.button("🟢 Load LONG", key=f"{prefix}_load_long", use_container_width=True):
@@ -1065,9 +1442,9 @@ def render_screener_block(screener_num: int, prefix: str, default_long: list, de
                     st.session_state[f"{prefix}_sent_long"] = cur_long_syms
                     st.session_state[f"{prefix}_sent_short"] = cur_short_syms
                     if run_long_filter and long_res:
-                        push_discord_matches(discord_webhook, screener_num, "LONG", long_res, "30-Min All Matches", slot_30m, selected_chart_tf, selected_mas)
+                        push_discord_matches(discord_webhook, screener_num, "LONG", long_res, "30-Min All Matches", slot_30m, df_csm, df_ac, sel_csm_tf, selected_chart_tf, selected_mas)
                     if run_short_filter and short_res:
-                        push_discord_matches(discord_webhook, screener_num, "SHORT", short_res, "30-Min All Matches", slot_30m, selected_chart_tf, selected_mas)
+                        push_discord_matches(discord_webhook, screener_num, "SHORT", short_res, "30-Min All Matches", slot_30m, df_csm, df_ac, sel_csm_tf, selected_chart_tf, selected_mas)
                 elif due_5m:
                     st.session_state[f"{prefix}_slot_5m"] = slot_5m
                     new_long = [x for x in long_res if x["Ticker"] not in st.session_state[f"{prefix}_sent_long"]]
@@ -1075,9 +1452,9 @@ def render_screener_block(screener_num: int, prefix: str, default_long: list, de
                     st.session_state[f"{prefix}_sent_long"] = cur_long_syms
                     st.session_state[f"{prefix}_sent_short"] = cur_short_syms
                     if run_long_filter and new_long:
-                        push_discord_matches(discord_webhook, screener_num, "LONG", new_long, "5-Min New Matches Only", slot_5m, selected_chart_tf, selected_mas)
+                        push_discord_matches(discord_webhook, screener_num, "LONG", new_long, "5-Min New Matches Only", slot_5m, df_csm, df_ac, sel_csm_tf, selected_chart_tf, selected_mas)
                     if run_short_filter and new_short:
-                        push_discord_matches(discord_webhook, screener_num, "SHORT", new_short, "5-Min New Matches Only", slot_5m, selected_chart_tf, selected_mas)
+                        push_discord_matches(discord_webhook, screener_num, "SHORT", new_short, "5-Min New Matches Only", slot_5m, df_csm, df_ac, sel_csm_tf, selected_chart_tf, selected_mas)
 
         res_bundle = st.session_state.get(f"{prefix}_results")
         if res_bundle:
@@ -1128,20 +1505,55 @@ def render_screener_block(screener_num: int, prefix: str, default_long: list, de
         return bool(auto_discord_5m or auto_discord_30m)
 
 
-current_myt = now_myt()
-slot_5m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 5) * 5:02d}"
-slot_30m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 30) * 30:02d}"
+# ================= 页面路由 =================
+if st.session_state["active_page"] == "Calendar":
+    render_economic_calendar_page()
+else:
+    csm_h1, csm_h2, csm_h3 = st.columns([3, 1, 1])
+    with csm_h1:
+        st.subheader("⚡ Currency Strength Meter (M15 · H1 · H4 · D1)")
+    with csm_h2:
+        auto_refresh = st.checkbox("🔴 Live Auto-Refresh (60s)", value=False)
+    with csm_h3:
+        if st.button("🔄 Refresh Now"):
+            get_live_csm_data.clear()
 
-any_auto_1 = render_screener_block(1, "s1", DEFAULT_LONG_RULES_1, DEFAULT_SHORT_RULES_1, current_myt, slot_5m, slot_30m)
-any_auto_2 = render_screener_block(2, "s2", DEFAULT_LONG_RULES_2, DEFAULT_SHORT_RULES_2, current_myt, slot_5m, slot_30m)
+    df_csm, curve_dfs = get_live_csm_data()
+    col_mat, col_chart = st.columns([1.05, 1.95])
+    with col_mat:
+        st.markdown("**Strength Matrix (0 - 100)**")
+        if not df_csm.empty:
+            def style_csm(val):
+                bg = "#0d7a5f" if val >= 60 else ("#8c9e2a" if val >= 52 else ("#c28e1d" if val >= 45 else "#b81d38"))
+                return f"background-color: {bg}; color: white; font-weight: bold;"
+            st.dataframe(df_csm.style.map(style_csm).format("{:.2f}"), use_container_width=True, height=345)
 
-if any_auto_1 or any_auto_2:
-    cur = now_myt()
-    next_min = ((cur.minute // 5) + 1) * 5
-    next_run = cur.replace(minute=0, second=1, microsecond=0) + pd.Timedelta(minutes=next_min)
-    sleep_sec = max(5.0, min(300.0, (next_run - cur).total_seconds()))
-    time.sleep(sleep_sec)
-    st.rerun()
-elif auto_refresh:
-    time.sleep(60)
-    st.rerun()
+    with col_chart:
+        ch1, ch2 = st.columns([2, 1.5])
+        ch1.markdown("**Currency Relative Strength Curve (0 - 100) · MYT**")
+        sel_csm_tf = ch2.radio("Curve TF", ["M15", "H1", "H4", "D1"], index=1, horizontal=True, label_visibility="collapsed")
+        df_ac = curve_dfs.get(sel_csm_tf, pd.DataFrame())
+        if not df_ac.empty:
+            st.plotly_chart(build_csm_figure(df_ac), use_container_width=True)
+
+    st.markdown("---")
+    render_position_sizer()
+    st.markdown("---")
+
+    current_myt = now_myt()
+    slot_5m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 5) * 5:02d}"
+    slot_30m = current_myt.strftime("%Y-%m-%d %H:") + f"{(current_myt.minute // 30) * 30:02d}"
+
+    any_auto_1 = render_screener_block(1, "s1", DEFAULT_LONG_RULES_1, DEFAULT_SHORT_RULES_1, current_myt, slot_5m, slot_30m, df_csm, df_ac, sel_csm_tf)
+    any_auto_2 = render_screener_block(2, "s2", DEFAULT_LONG_RULES_2, DEFAULT_SHORT_RULES_2, current_myt, slot_5m, slot_30m, df_csm, df_ac, sel_csm_tf)
+
+    if any_auto_1 or any_auto_2:
+        cur = now_myt()
+        next_min = ((cur.minute // 5) + 1) * 5
+        next_run = cur.replace(minute=0, second=1, microsecond=0) + pd.Timedelta(minutes=next_min)
+        sleep_sec = max(5.0, min(300.0, (next_run - cur).total_seconds()))
+        time.sleep(sleep_sec)
+        st.rerun()
+    elif auto_refresh:
+        time.sleep(60)
+        st.rerun()
