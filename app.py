@@ -1593,6 +1593,9 @@ def render_screener_block(screener_num: int, prefix: str, default_long: list, de
 if st.session_state["active_page"] == "Calendar":
     render_economic_calendar_page()
 else:
+    render_position_sizer()
+    st.markdown("---")
+
     csm_h1, csm_h2, csm_h3 = st.columns([3, 1, 1])
     with csm_h1:
         st.subheader("⚡ Currency Strength Meter (M15 · H1 · H4 · D1)")
@@ -1620,8 +1623,6 @@ else:
         if not df_ac.empty:
             st.plotly_chart(build_csm_figure(df_ac), use_container_width=True)
 
-    st.markdown("---")
-    render_position_sizer()
     st.markdown("---")
 
     current_myt = now_myt()
