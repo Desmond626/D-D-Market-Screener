@@ -8,6 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 import yfinance as yf
 import matplotlib
 matplotlib.use("Agg")
@@ -668,16 +669,23 @@ def render_economic_calendar_page():
         return
 
     # 类似 FXStreet 可点击展开详情的表格样式
-    list_style = (
+   list_style = (
         "<style>"
+        "body{margin:0;padding:0;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}"
         ".eco-hdr-row{display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;padding:12px 14px;background:#1e222d;color:#9da5b4;font-weight:600;font-size:13.5px;border-radius:10px 10px 0 0;border-bottom:1px solid #2a2e39;}"
         ".eco-item{background:#131722;border-bottom:1px solid #222631;}"
         ".eco-item summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;align-items:center;padding:12px 14px;color:#E6EDF3;font-size:14px;}"
         ".eco-item summary::-webkit-details-marker{display:none;}"
         ".eco-item summary:hover{background:rgba(255,255,255,0.05);}"
+        ".eco-expired{opacity:0.45;}"
         ".eco-detail-box{display:grid;grid-template-columns:2fr 1fr;gap:18px;padding:14px 18px 16px 28px;background:#181c28;border-top:1px dashed #2a2e39;color:#C9D1D9;font-size:13.5px;line-height:1.55;}"
         ".eco-meta{display:grid;grid-template-columns:110px 1fr;row-gap:6px;font-size:13px;}"
         ".eco-meta b{color:#E6EDF3;}"
+        ".eco-bars{display:inline-flex;align-items:flex-end;gap:2px;margin-right:10px;height:16px;vertical-align:middle;}"
+        ".eco-bar{width:4px;border-radius:1px;display:inline-block;}"
+        ".eco-countdown{color:#448AFF;font-weight:600;font-size:12.5px;font-family:monospace;}"
+        ".eco-expired-txt{color:#8b949e;font-size:12px;}"
+        ".eco-actual{font-weight:700;color:#00E5FF;}"
         "</style>"
     )
 
@@ -685,7 +693,11 @@ def render_economic_calendar_page():
     for e in filtered:
         cd_text, is_exp = format_countdown(e["date_dt"], cur_dt)
         exp_cls = " eco-expired" if is_exp else ""
-        cd_html = f"<span class='eco-expired-txt'>{cd_text}</span>" if is_exp else f"<span class='eco-countdown'>{cd_text}</span>"
+        target_ms = int(e["date_dt"].timestamp() * 1000)
+        cd_html = (
+            f"<span class='eco-cd {'eco-expired-txt' if is_exp else 'eco-countdown'}' "
+            f"data-ts='{target_ms}'>{cd_text}</span>"
+        )
         flag = FLAG_MAP.get(e["country"], "🌐")
         actual_val = e["actual"]
         actual_html = f"<span class='eco-actual'>{actual_val}</span>" if actual_val not in ("", "-") else "-"
@@ -721,8 +733,35 @@ def render_economic_calendar_page():
         "<span>Previous:</span>"
         "</div>"
     )
-    st.markdown(list_style + hdr_html + rows_html, unsafe_allow_html=True)
-    st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release.")
+
+    js_timer = (
+        "<script>"
+        "function updateCountdowns() {"
+        "  const now = Date.now();"
+        "  document.querySelectorAll('.eco-cd').forEach(el => {"
+        "    const ts = parseInt(el.getAttribute('data-ts'), 10);"
+        "    const diff = Math.floor((ts - now) / 1000);"
+        "    if (diff <= 0) {"
+        "      el.textContent = 'Expired';"
+        "      el.className = 'eco-cd eco-expired-txt';"
+        "      const item = el.closest('.eco-item');"
+        "      if (item) item.classList.add('eco-expired');"
+        "    } else {"
+        "      const h = String(Math.floor(diff / 3600)).padStart(2, '0');"
+        "      const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');"
+        "      const s = String(diff % 60).padStart(2, '0');"
+        "      el.textContent = '⏱ ' + h + ':' + m + ':' + s;"
+        "    }"
+        "  });"
+        "}"
+        "updateCountdowns();"
+        "setInterval(updateCountdowns, 1000);"
+        "</script>"
+    )
+
+    est_height = max(240, min(1400, 75 + len(filtered) * 66 + 120))
+    components.html(list_style + hdr_html + rows_html + js_timer, height=est_height, scrolling=True)
+    st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· 倒计时已启用浏览器实时每秒更新 · Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release.")
 
 
 # ================= 原有工具函数 =================
