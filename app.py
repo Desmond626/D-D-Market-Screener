@@ -192,7 +192,7 @@ with nav_btn2:
         st.session_state["active_page"] = "Calendar"
         st.rerun()
 
-st.caption("Live Currency Strength Meter (M15/H1/H4/D1) · Position Size Calculator · Dual Long & Short Screeners · Live Sessions & Economic Calendar · Timezone: MYT (UTC+8)")
+st.caption("Position Size Calculator · Live Currency Strength Meter (M15/H1/H4/D1) · Dual Long & Short Screeners · Live Sessions & Economic Calendar · Timezone: MYT (UTC+8)")
 st.markdown("---")
 
 CURRENCIES = ["EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
@@ -467,10 +467,12 @@ def impact_bars_html(impact: str) -> str:
 
 def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str, allowed_impacts: set):
     if not webhook_url or not webhook_url.strip():
-        return
+        return 0, None
     if "eco_sent_alerts" not in st.session_state:
         st.session_state["eco_sent_alerts"] = set()
     webhook_url = webhook_url.strip()
+    sent_count = 0
+    last_err = None
 
     for e in events:
         imp = (e["impact"] or "low").lower()
@@ -478,24 +480,29 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
             continue
         diff_min = (e["date_dt"] - cur_dt).total_seconds() / 60.0
         for bucket in (30, 15, 5):
-            if (bucket - 2.0) <= diff_min <= bucket:
+            if (bucket - 4.0) <= diff_min <= (bucket + 1.0):
                 key = f"{e['day_key']}|{e['title']}|{e['country']}|{bucket}"
                 if key in st.session_state["eco_sent_alerts"]:
                     continue
                 flag = FLAG_MAP.get(e["country"], "🌐")
                 imp_badge = {"high": "🔴 HIGH", "medium": "🟠 MEDIUM", "low": "🟢 LOW", "holiday": "🏝️ HOLIDAY"}.get(imp, imp.upper())
                 msg = (
-                    f"⏰ **News Alert — In ~{bucket} Minutes**\n"
+                    f"⏰ **News Alert — In ~{int(round(diff_min))} Minutes**\n"
                     f"{imp_badge} | {flag} **{e['country']}** — **{e['title']}**\n"
                     f"Time: `{e['time_12h']} MYT`\n"
                     f"Forecast: `{e['forecast']}` | Previous: `{e['previous']}` | Actual: `{e['actual']}`"
                 )
                 try:
-                    requests.post(webhook_url, json={"content": msg}, timeout=15)
-                    st.session_state["eco_sent_alerts"].add(key)
+                    resp = requests.post(webhook_url, json={"content": msg}, timeout=15)
+                    if resp.status_code in (200, 204):
+                        st.session_state["eco_sent_alerts"].add(key)
+                        sent_count += 1
+                    else:
+                        last_err = f"HTTP {resp.status_code}: {resp.text[:120]}"
                     time.sleep(0.3)
-                except Exception:
-                    pass
+                except Exception as ex:
+                    last_err = str(ex)
+    return sent_count, last_err
 
 
 def render_economic_calendar_page():
@@ -521,10 +528,13 @@ def render_economic_calendar_page():
         st.warning(f"无法连接到财经日历数据源 ({err})，请稍后点击 Refresh Calendar 重试。")
         return
 
-    with st.expander("🔔 Send to Discord (30 / 15 / 5 min before news)", expanded=False):
-        dc1, dc2 = st.columns([2.2, 1.0])
+    eco_discord_on = False
+    with st.expander("🔔 Send to Discord (30 / 15 / 5 min before news)", expanded=True):
+        dc1, dc2, dc3 = st.columns([2.2, 1.0, 0.9])
         eco_webhook = dc1.text_input("Discord Webhook URL", value="", type="password", key="eco_discord_webhook")
         eco_discord_on = dc2.checkbox("🔔 Enable Auto Alerts", value=False, key="eco_discord_enable")
+        test_btn = dc3.button("🧪 Test Discord", use_container_width=True, key="eco_test_discord")
+
         ic_d1, ic_d2, ic_d3, ic_d4 = st.columns(4)
         d_hol = ic_d1.checkbox("🏝️ Holiday", value=False, key="eco_d_hol")
         d_low = ic_d2.checkbox("🟢 Low", value=False, key="eco_d_low")
@@ -539,9 +549,31 @@ def render_economic_calendar_page():
             discord_impacts.add("medium")
         if d_high:
             discord_impacts.add("high")
+
+        if test_btn:
+            if not eco_webhook.strip():
+                st.warning("请先填入 Discord Webhook URL。")
+            else:
+                try:
+                    r = requests.post(
+                        eco_webhook.strip(),
+                        json={"content": f"✅ **Economic Calendar Webhook 测试成功** ({cur_dt.strftime('%H:%M:%S MYT')})"},
+                        timeout=15,
+                    )
+                    if r.status_code in (200, 204):
+                        st.success("✅ 测试消息已发送到 Discord，请去频道查看！")
+                    else:
+                        st.error(f"发送失败：HTTP {r.status_code} - {r.text[:150]}")
+                except Exception as ex:
+                    st.error(f"发送异常：{ex}")
+
         if eco_discord_on and eco_webhook.strip():
-            check_and_send_eco_discord(events, cur_dt, eco_webhook, discord_impacts)
-            st.caption("✅ 已开启自动提醒：符合条件的新闻将在发布前 **30 分钟、15 分钟、5 分钟** 各自动推送一次至 Discord。")
+            sent_n, send_err = check_and_send_eco_discord(events, cur_dt, eco_webhook, discord_impacts)
+            if send_err:
+                st.error(f"Discord 推送报错：{send_err}")
+            elif sent_n > 0:
+                st.success(f"✅ 刚刚已推送 {sent_n} 条新闻提醒到 Discord！")
+            st.caption(f"🟢 后台自动监控中（每 30 秒检查一次）· 上次检查：`{cur_dt.strftime('%H:%M:%S MYT')}` · 已发送提醒数：`{len(st.session_state.get('eco_sent_alerts', set()))}`")
 
     today_key = cur_dt.strftime("%Y-%m-%d")
     monday = cur_dt - timedelta(days=cur_dt.weekday())
@@ -603,101 +635,104 @@ def render_economic_calendar_page():
 
     if not filtered:
         st.info("该筛选条件下暂无新闻事件。")
-        return
-
-    list_style = (
-        "<style>"
-        "body{margin:0;padding:0;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}"
-        ".eco-hdr-row{display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;padding:12px 14px;background:#1e222d;color:#9da5b4;font-weight:600;font-size:13.5px;border-radius:10px 10px 0 0;border-bottom:1px solid #2a2e39;}"
-        ".eco-item{background:#131722;border-bottom:1px solid #222631;}"
-        ".eco-item summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;align-items:center;padding:12px 14px;color:#E6EDF3;font-size:14px;}"
-        ".eco-item summary::-webkit-details-marker{display:none;}"
-        ".eco-item summary:hover{background:rgba(255,255,255,0.05);}"
-        ".eco-expired{opacity:0.45;}"
-        ".eco-detail-box{display:grid;grid-template-columns:2fr 1fr;gap:18px;padding:14px 18px 16px 28px;background:#181c28;border-top:1px dashed #2a2e39;color:#C9D1D9;font-size:13.5px;line-height:1.55;}"
-        ".eco-meta{display:grid;grid-template-columns:110px 1fr;row-gap:6px;font-size:13px;}"
-        ".eco-meta b{color:#E6EDF3;}"
-        ".eco-bars{display:inline-flex;align-items:flex-end;gap:2px;margin-right:10px;height:16px;vertical-align:middle;}"
-        ".eco-bar{width:4px;border-radius:1px;display:inline-block;}"
-        ".eco-countdown{color:#448AFF;font-weight:600;font-size:12.5px;font-family:monospace;}"
-        ".eco-expired-txt{color:#8b949e;font-size:12px;}"
-        ".eco-actual{font-weight:700;color:#00E5FF;}"
-        "</style>"
-    )
-
-    rows_html = ""
-    for e in filtered:
-        cd_text, is_exp = format_countdown(e["date_dt"], cur_dt)
-        exp_cls = " eco-expired" if is_exp else ""
-        target_ms = int(e["date_dt"].timestamp() * 1000)
-        cd_html = (
-            f"<span class='eco-cd {'eco-expired-txt' if is_exp else 'eco-countdown'}' "
-            f"data-ts='{target_ms}'>{cd_text}</span>"
-        )
-        flag = FLAG_MAP.get(e["country"], "🌐")
-        actual_val = e["actual"]
-        actual_html = f"<span class='eco-actual'>{actual_val}</span>" if actual_val not in ("", "-") else "-"
-        desc, src, freq = get_event_explanation(e["title"], e["country"], e["impact"])
-        rows_html += (
-            f"<details class='eco-item{exp_cls}'>"
-            f"<summary>"
-            f"<span>{impact_bars_html(e['impact'])}<b>{e['title']}</b> <span style='color:#6e7681;font-size:11px;'>▾</span></span>"
-            f"<span>{flag} <b>{e['country']}</b></span>"
-            f"<span><div style='font-weight:700;'>{e['time_12h']}</div><div>{cd_html}</div></span>"
-            f"<span>{e['forecast']}</span>"
-            f"<span>{actual_html}</span>"
-            f"<span>{e['previous']}</span>"
-            f"</summary>"
-            f"<div class='eco-detail-box'>"
-            f"<div>{desc}</div>"
-            f"<div class='eco-meta'>"
-            f"<b>Source:</b><span>{src}</span>"
-            f"<b>Frequency:</b><span>{freq}</span>"
-            f"<b>Release:</b><span>{e['time_12h']} MYT</span>"
-            f"</div>"
-            f"</div>"
-            f"</details>"
+    else:
+        list_style = (
+            "<style>"
+            "body{margin:0;padding:0;background:transparent;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}"
+            ".eco-hdr-row{display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;padding:12px 14px;background:#1e222d;color:#9da5b4;font-weight:600;font-size:13.5px;border-radius:10px 10px 0 0;border-bottom:1px solid #2a2e39;}"
+            ".eco-item{background:#131722;border-bottom:1px solid #222631;}"
+            ".eco-item summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:2.4fr 0.9fr 1.4fr 0.8fr 0.8fr 0.8fr;gap:8px;align-items:center;padding:12px 14px;color:#E6EDF3;font-size:14px;}"
+            ".eco-item summary::-webkit-details-marker{display:none;}"
+            ".eco-item summary:hover{background:rgba(255,255,255,0.05);}"
+            ".eco-expired{opacity:0.45;}"
+            ".eco-detail-box{display:grid;grid-template-columns:2fr 1fr;gap:18px;padding:14px 18px 16px 28px;background:#181c28;border-top:1px dashed #2a2e39;color:#C9D1D9;font-size:13.5px;line-height:1.55;}"
+            ".eco-meta{display:grid;grid-template-columns:110px 1fr;row-gap:6px;font-size:13px;}"
+            ".eco-meta b{color:#E6EDF3;}"
+            ".eco-bars{display:inline-flex;align-items:flex-end;gap:2px;margin-right:10px;height:16px;vertical-align:middle;}"
+            ".eco-bar{width:4px;border-radius:1px;display:inline-block;}"
+            ".eco-countdown{color:#448AFF;font-weight:600;font-size:12.5px;font-family:monospace;}"
+            ".eco-expired-txt{color:#8b949e;font-size:12px;}"
+            ".eco-actual{font-weight:700;color:#00E5FF;}"
+            "</style>"
         )
 
-    hdr_html = (
-        "<div class='eco-hdr-row'>"
-        "<span>Description:</span>"
-        "<span>Instrument:</span>"
-        "<span>Date / Countdown (12H MYT):</span>"
-        "<span>Forecast:</span>"
-        "<span>Actual:</span>"
-        "<span>Previous:</span>"
-        "</div>"
-    )
+        rows_html = ""
+        for e in filtered:
+            cd_text, is_exp = format_countdown(e["date_dt"], cur_dt)
+            exp_cls = " eco-expired" if is_exp else ""
+            target_ms = int(e["date_dt"].timestamp() * 1000)
+            cd_html = (
+                f"<span class='eco-cd {'eco-expired-txt' if is_exp else 'eco-countdown'}' "
+                f"data-ts='{target_ms}'>{cd_text}</span>"
+            )
+            flag = FLAG_MAP.get(e["country"], "🌐")
+            actual_val = e["actual"]
+            actual_html = f"<span class='eco-actual'>{actual_val}</span>" if actual_val not in ("", "-") else "-"
+            desc, src, freq = get_event_explanation(e["title"], e["country"], e["impact"])
+            rows_html += (
+                f"<details class='eco-item{exp_cls}'>"
+                f"<summary>"
+                f"<span>{impact_bars_html(e['impact'])}<b>{e['title']}</b> <span style='color:#6e7681;font-size:11px;'>▾</span></span>"
+                f"<span>{flag} <b>{e['country']}</b></span>"
+                f"<span><div style='font-weight:700;'>{e['time_12h']}</div><div>{cd_html}</div></span>"
+                f"<span>{e['forecast']}</span>"
+                f"<span>{actual_html}</span>"
+                f"<span>{e['previous']}</span>"
+                f"</summary>"
+                f"<div class='eco-detail-box'>"
+                f"<div>{desc}</div>"
+                f"<div class='eco-meta'>"
+                f"<b>Source:</b><span>{src}</span>"
+                f"<b>Frequency:</b><span>{freq}</span>"
+                f"<b>Release:</b><span>{e['time_12h']} MYT</span>"
+                f"</div>"
+                f"</div>"
+                f"</details>"
+            )
 
-    js_timer = (
-        "<script>"
-        "function updateCountdowns() {"
-        "  const now = Date.now();"
-        "  document.querySelectorAll('.eco-cd').forEach(el => {"
-        "    const ts = parseInt(el.getAttribute('data-ts'), 10);"
-        "    const diff = Math.floor((ts - now) / 1000);"
-        "    if (diff <= 0) {"
-        "      el.textContent = 'Expired';"
-        "      el.className = 'eco-cd eco-expired-txt';"
-        "      const item = el.closest('.eco-item');"
-        "      if (item) item.classList.add('eco-expired');"
-        "    } else {"
-        "      const h = String(Math.floor(diff / 3600)).padStart(2, '0');"
-        "      const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');"
-        "      const s = String(diff % 60).padStart(2, '0');"
-        "      el.textContent = '⏱ ' + h + ':' + m + ':' + s;"
-        "    }"
-        "  });"
-        "}"
-        "updateCountdowns();"
-        "setInterval(updateCountdowns, 1000);"
-        "</script>"
-    )
+        hdr_html = (
+            "<div class='eco-hdr-row'>"
+            "<span>Description:</span>"
+            "<span>Instrument:</span>"
+            "<span>Date / Countdown (12H MYT):</span>"
+            "<span>Forecast:</span>"
+            "<span>Actual:</span>"
+            "<span>Previous:</span>"
+            "</div>"
+        )
 
-    est_height = max(240, min(1400, 75 + len(filtered) * 66 + 120))
-    components.html(list_style + hdr_html + rows_html + js_timer, height=est_height, scrolling=True)
-    st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· 倒计时已启用浏览器实时每秒更新 · Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release.")
+        js_timer = (
+            "<script>"
+            "function updateCountdowns() {"
+            "  const now = Date.now();"
+            "  document.querySelectorAll('.eco-cd').forEach(el => {"
+            "    const ts = parseInt(el.getAttribute('data-ts'), 10);"
+            "    const diff = Math.floor((ts - now) / 1000);"
+            "    if (diff <= 0) {"
+            "      el.textContent = 'Expired';"
+            "      el.className = 'eco-cd eco-expired-txt';"
+            "      const item = el.closest('.eco-item');"
+            "      if (item) item.classList.add('eco-expired');"
+            "    } else {"
+            "      const h = String(Math.floor(diff / 3600)).padStart(2, '0');"
+            "      const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');"
+            "      const s = String(diff % 60).padStart(2, '0');"
+            "      el.textContent = '⏱ ' + h + ':' + m + ':' + s;"
+            "    }"
+            "  });"
+            "}"
+            "updateCountdowns();"
+            "setInterval(updateCountdowns, 1000);"
+            "</script>"
+        )
+
+        est_height = max(240, min(1400, 75 + len(filtered) * 66 + 120))
+        components.html(list_style + hdr_html + rows_html + js_timer, height=est_height, scrolling=True)
+        st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· 倒计时已启用浏览器实时每秒更新 · Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release.")
+
+    if eco_discord_on and st.session_state.get("eco_discord_webhook", "").strip():
+        time.sleep(30)
+        st.rerun()
 
 
 # ================= 原有工具函数 =================
