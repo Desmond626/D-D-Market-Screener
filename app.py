@@ -222,7 +222,7 @@ def to_myt_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-# ================= Live Market Session（深色 Render 风格 + 实时自动更新 + 时间在线上方）=================
+# ================= Live Market Session（已修复跨午夜双段显示）=================
 def render_live_sessions(cur_dt: datetime):
     axis_labels = [
         "1am", "2am", "3am", "4am", "5am", "6am", "7am", "8am", "9am", "10am", "11am", "12pm",
@@ -246,106 +246,40 @@ def render_live_sessions(cur_dt: datetime):
         local_t = cur_dt.astimezone(ZoneInfo(s["tz"])).strftime("%-I:%M%p local").lower()
         is_open = (st_h <= now_h < en_h) or (en_h > 24 and now_h < (en_h - 24))
         bar_cls = "sess-bar sess-open" if is_open else "sess-bar sess-closed"
-        left_p = (st_h / 24.0) * 100.0
-        width_p = (min(en_h, 24.0) - st_h) / 24.0 * 100.0
-        rows_html += (
-            f"<div class='sess-row'>"
-            f"<div id='bar-{s['id']}' class='{bar_cls}' style='left:{left_p:.2f}%;width:{width_p:.2f}%;'>"
-            f"<b>{s['name']}</b>&nbsp;&nbsp;<span id='time-{s['id']}'>{local_t}</span>"
-            f"</div></div>"
-        )
+
+        # 如果跨午夜，拆成「当日右段」和「次日左段」两个色块
+        segments = []
+        if en_h > 24.0:
+            segments.append((0.0, en_h - 24.0))      # 凌晨 00:00 到结束
+            segments.append((st_h, 24.0))            # 开始到 24:00
+        else:
+            segments.append((st_h, en_h))
+
+        bars_html = ""
+        for idx, (seg_s, seg_e) in enumerate(segments):
+            left_p = (seg_s / 24.0) * 100.0
+            width_p = ((seg_e - seg_s) / 24.0) * 100.0
+            label_html = f"<b>{s['name']}</b>&nbsp;&nbsp;<span class='time-{s['id']}'>{local_t}</span>" if (seg_e - seg_s) >= 2.5 else f"<b>{s['name'][:3]}</b>"
+            bars_html += (
+                f"<div class='{bar_cls} bar-{s['id']}' style='left:{left_p:.2f}%;width:{width_p:.2f}%;'>"
+                f"{label_html}</div>"
+            )
+        rows_html += f"<div class='sess-row'>{bars_html}</div>"
 
     sessions_json = json.dumps(sessions_meta)
     html = f"""
     <style>
       body {{ margin:0; padding:0; background:transparent; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
-      .sess-wrap {{
-        border: 1px solid #2b354a;
-        border-radius: 10px;
-        overflow: hidden;
-        background: #0f141e;
-      }}
-      .sess-header {{
-        background: #17233a;
-        color: #f0f4f8;
-        font-weight: 700;
-        font-size: 16px;
-        padding: 12px 16px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        border-bottom: 1px solid #24324d;
-      }}
-      .sess-axis {{
-        background: #1c2841;
-        color: #d1d9e6;
-        display: grid;
-        grid-template-columns: repeat(24, 1fr);
-        text-align: center;
-        padding: 8px 0;
-        font-size: 11.5px;
-        font-weight: 600;
-        border-bottom: 1px solid #283552;
-      }}
-      .sess-body {{
-        position: relative;
-        padding: 36px 0 20px 0;
-        background: #0e121b;
-      }}
-      .sess-now-line {{
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        width: 2.5px;
-        background: #00c853;
-        z-index: 4;
-        transform: translateX(-50%);
-        box-shadow: 0 0 8px rgba(0, 200, 83, 0.55);
-      }}
-      .sess-now-label {{
-        position: absolute;
-        top: 6px;
-        transform: translateX(-50%);
-        background: #00897b;
-        color: #ffffff;
-        font-size: 12px;
-        font-weight: 700;
-        padding: 3px 9px;
-        border-radius: 999px;
-        white-space: nowrap;
-        z-index: 6;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.45);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      }}
-      .sess-row {{
-        position: relative;
-        height: 36px;
-        margin: 10px 0;
-        z-index: 3;
-      }}
-      .sess-bar {{
-        position: absolute;
-        top: 0;
-        height: 34px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 13px;
-        border-radius: 6px;
-        white-space: nowrap;
-        overflow: hidden;
-        font-weight: 600;
-      }}
-      .sess-open {{
-        background: #00897b;
-        color: #ffffff;
-        border: 1px solid #00a896;
-      }}
-      .sess-closed {{
-        background: #242d3d;
-        color: #e2e8f0;
-        border: 1px solid #38445c;
-      }}
+      .sess-wrap {{ border: 1px solid #2b354a; border-radius: 10px; overflow: hidden; background: #0f141e; }}
+      .sess-header {{ background: #17233a; color: #f0f4f8; font-weight: 700; font-size: 16px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #24324d; }}
+      .sess-axis {{ background: #1c2841; color: #d1d9e6; display: grid; grid-template-columns: repeat(24, 1fr); text-align: center; padding: 8px 0; font-size: 11.5px; font-weight: 600; border-bottom: 1px solid #283552; }}
+      .sess-body {{ position: relative; padding: 36px 0 20px 0; background: #0e121b; }}
+      .sess-now-line {{ position: absolute; top: 0; bottom: 0; width: 2.5px; background: #00c853; z-index: 4; transform: translateX(-50%); box-shadow: 0 0 8px rgba(0, 200, 83, 0.55); }}
+      .sess-now-label {{ position: absolute; top: 6px; transform: translateX(-50%); background: #00897b; color: #ffffff; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; z-index: 6; box-shadow: 0 2px 8px rgba(0,0,0,0.45); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}
+      .sess-row {{ position: relative; height: 36px; margin: 10px 0; z-index: 3; }}
+      .sess-bar {{ position: absolute; top: 0; height: 34px; display: flex; align-items: center; justify-content: center; font-size: 13px; border-radius: 6px; white-space: nowrap; overflow: hidden; font-weight: 600; }}
+      .sess-open {{ background: #00897b; color: #ffffff; border: 1px solid #00a896; }}
+      .sess-closed {{ background: #242d3d; color: #e2e8f0; border: 1px solid #38445c; }}
     </style>
     <div class="sess-wrap">
       <div class="sess-header">
@@ -362,33 +296,16 @@ def render_live_sessions(cur_dt: datetime):
     <script>
       const SESSIONS = {sessions_json};
       function fmtLocalTime(date, tz) {{
-        const s = new Intl.DateTimeFormat('en-US', {{
-          timeZone: tz,
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true
-        }}).format(date);
+        const s = new Intl.DateTimeFormat('en-US', {{ timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }}).format(date);
         return s.replace(' ', '').toLowerCase() + ' local';
       }}
       function updateSessions() {{
         const now = new Date();
-        const mytParts = new Intl.DateTimeFormat('en-US', {{
-          timeZone: 'Asia/Kuala_Lumpur',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: false
-        }}).formatToParts(now);
+        const mytParts = new Intl.DateTimeFormat('en-US', {{ timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }}).formatToParts(now);
         const hh = parseInt(mytParts.find(p => p.type === 'hour').value, 10) % 24;
         const mm = parseInt(mytParts.find(p => p.type === 'minute').value, 10);
         const ss = parseInt(mytParts.find(p => p.type === 'second').value, 10);
-        const mytStr = new Intl.DateTimeFormat('en-US', {{
-          timeZone: 'Asia/Kuala_Lumpur',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: true
-        }}).format(now) + ' MYT';
+        const mytStr = new Intl.DateTimeFormat('en-US', {{ timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }}).format(now) + ' MYT';
 
         const nowH = hh + mm / 60 + ss / 3600;
         const pct = Math.max(2, Math.min(98, (nowH / 24) * 100));
@@ -396,20 +313,15 @@ def render_live_sessions(cur_dt: datetime):
         const lbl = document.getElementById('sess-now-label');
         const hdr = document.getElementById('hdr-myt-time');
         if (line) line.style.left = pct.toFixed(3) + '%';
-        if (lbl) {{
-          lbl.style.left = pct.toFixed(3) + '%';
-          lbl.textContent = mytStr;
-        }}
+        if (lbl) {{ lbl.style.left = pct.toFixed(3) + '%'; lbl.textContent = mytStr; }}
         if (hdr) hdr.textContent = mytStr;
 
         SESSIONS.forEach(s => {{
-          const tEl = document.getElementById('time-' + s.id);
-          const bEl = document.getElementById('bar-' + s.id);
-          if (tEl) tEl.textContent = fmtLocalTime(now, s.tz);
-          if (bEl) {{
-            const isOpen = (s.start <= nowH && nowH < s.end) || (s.end > 24 && nowH < (s.end - 24));
-            bEl.className = 'sess-bar ' + (isOpen ? 'sess-open' : 'sess-closed');
-          }}
+          const isOpen = (s.start <= nowH && nowH < s.end) || (s.end > 24 && nowH < (s.end - 24));
+          document.querySelectorAll('.time-' + s.id).forEach(tEl => tEl.textContent = fmtLocalTime(now, s.tz));
+          document.querySelectorAll('.bar-' + s.id).forEach(bEl => {{
+            bEl.className = 'sess-bar ' + (isOpen ? 'sess-open' : 'sess-closed') + ' bar-' + s.id;
+          }});
         }});
       }}
       updateSessions();
