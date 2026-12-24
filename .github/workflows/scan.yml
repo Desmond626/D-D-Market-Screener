@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.11"
 
-     - name: Install dependencies
+      - name: Install dependencies
         run: |
           pip install --no-cache-dir yfinance pandas numpy requests matplotlib mplfinance six
 
