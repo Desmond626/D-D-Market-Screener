@@ -3,6 +3,7 @@
     "AUDCAD=X",
     "AUDCHF=X",
     "AUDJPY=X",
+    "AUDNZD=X",
     "AUDUSD=X",
     "CADJPY=X",
     "CHFJPY=X",
@@ -53,7 +54,7 @@
   ],
   "s2_last_30m_slot": "2026-12-24 13:30",
   "eco_sent": [
-    "2026-12-24|BOJ Gov Ueda Speaks|JPY|5",
-    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0"
+    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0",
+    "2026-12-24|BOJ Gov Ueda Speaks|JPY|5"
   ]
 }
