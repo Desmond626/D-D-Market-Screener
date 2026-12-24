@@ -1,0 +1,40 @@
+name: Forex Screener & News Discord Push
+
+on:
+  workflow_dispatch: # 由 cron-job.org 每 5 分钟准点触发
+
+permissions:
+  contents: write # 保存去重状态文件 push_state.json
+
+jobs:
+  run-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install --no-cache-dir yfinance pandas numpy requests matplotlib mplfinance
+
+      - name: Run scan and notify Discord
+        env:
+          DISCORD_SCREENER1_WEBHOOK: ${{ secrets.DISCORD_SCREENER1_WEBHOOK }}
+          DISCORD_SCREENER2_WEBHOOK: ${{ secrets.DISCORD_SCREENER2_WEBHOOK }}
+          DISCORD_ECO_WEBHOOK: ${{ secrets.DISCORD_ECO_WEBHOOK }}
+        run: python scan_and_notify.py
+
+      - name: Commit push state (deduplication)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f push_state.json ]; then
+            git add push_state.json
+            git diff --staged --quiet || git commit -m "chore: update push state [skip ci]"
+            git push
+          fi
