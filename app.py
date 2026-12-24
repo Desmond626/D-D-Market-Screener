@@ -203,6 +203,13 @@ DEFAULT_SHORT_RULES_2 = [
 ]
 
 
+def get_secret(key: str, default: str = "") -> str:
+    try:
+        return str(st.secrets.get(key, default))
+    except Exception:
+        return default
+
+
 def now_myt() -> datetime:
     return datetime.now(MYT_TZ)
 
@@ -222,7 +229,7 @@ def to_myt_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-# ================= Live Market Session（已修复跨午夜双段显示）=================
+# ================= Live Market Session（深色 Render 风格 + 跨午夜双段修复 + 实时自动更新）=================
 def render_live_sessions(cur_dt: datetime):
     axis_labels = [
         "1am", "2am", "3am", "4am", "5am", "6am", "7am", "8am", "9am", "10am", "11am", "12pm",
@@ -247,19 +254,22 @@ def render_live_sessions(cur_dt: datetime):
         is_open = (st_h <= now_h < en_h) or (en_h > 24 and now_h < (en_h - 24))
         bar_cls = "sess-bar sess-open" if is_open else "sess-bar sess-closed"
 
-        # 如果跨午夜，拆成「当日右段」和「次日左段」两个色块
         segments = []
         if en_h > 24.0:
-            segments.append((0.0, en_h - 24.0))      # 凌晨 00:00 到结束
-            segments.append((st_h, 24.0))            # 开始到 24:00
+            segments.append((0.0, en_h - 24.0))
+            segments.append((st_h, 24.0))
         else:
             segments.append((st_h, en_h))
 
         bars_html = ""
-        for idx, (seg_s, seg_e) in enumerate(segments):
+        for seg_s, seg_e in segments:
             left_p = (seg_s / 24.0) * 100.0
             width_p = ((seg_e - seg_s) / 24.0) * 100.0
-            label_html = f"<b>{s['name']}</b>&nbsp;&nbsp;<span class='time-{s['id']}'>{local_t}</span>" if (seg_e - seg_s) >= 2.5 else f"<b>{s['name'][:3]}</b>"
+            label_html = (
+                f"<b>{s['name']}</b>&nbsp;&nbsp;<span class='time-{s['id']}'>{local_t}</span>"
+                if (seg_e - seg_s) >= 2.5
+                else f"<b>{s['name'][:3]}</b>"
+            )
             bars_html += (
                 f"<div class='{bar_cls} bar-{s['id']}' style='left:{left_p:.2f}%;width:{width_p:.2f}%;'>"
                 f"{label_html}</div>"
@@ -331,13 +341,72 @@ def render_live_sessions(cur_dt: datetime):
     components.html(html, height=320, scrolling=False)
 
 
-# ================= Economic Calendar 模块 =================
-@st.cache_data(ttl=600)
+# ================= Economic Calendar 模块（TradingView 实时 Actual + Forex Factory 备用）=================
+@st.cache_data(ttl=180)
 def fetch_economic_calendar():
-    url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
-    headers = {"User-Agent": "Mozilla/5.0"}
+    cur_utc = datetime.now(ZoneInfo("UTC"))
+    start_dt = (cur_utc - timedelta(days=cur_utc.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    end_dt = start_dt + timedelta(days=7)
+
+    tv_url = "https://economic-calendar.tradingview.com/events"
+    params = {
+        "from": start_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "to": end_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "countries": "US,EU,GB,JP,AU,NZ,CA,CH,CN",
+    }
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Origin": "https://www.tradingview.com",
+        "Referer": "https://www.tradingview.com/",
+    }
+
     try:
-        r = requests.get(url, headers=headers, timeout=15)
+        r = requests.get(tv_url, params=params, headers=headers, timeout=15)
+        r.raise_for_status()
+        raw_list = r.json().get("result", [])
+        events = []
+        imp_map = {-1: "Low", 0: "Medium", 1: "High"}
+        for item in raw_list:
+            date_str = item.get("date", "")
+            try:
+                dt_obj = datetime.fromisoformat(date_str.replace("Z", "+00:00")).astimezone(MYT_TZ)
+            except Exception:
+                continue
+
+            unit = item.get("unit") or ""
+
+            def _fmt(v):
+                if v is None or v == "":
+                    return "-"
+                return f"{v}{unit}" if unit and not str(v).endswith(unit) else str(v)
+
+            raw_imp = item.get("importance", -1)
+            impact = imp_map.get(raw_imp, "Low")
+            title = item.get("title", "")
+            if "holiday" in title.lower():
+                impact = "Holiday"
+
+            events.append({
+                "title": title,
+                "country": item.get("currency") or item.get("country") or "ALL",
+                "date_dt": dt_obj,
+                "day_key": dt_obj.strftime("%Y-%m-%d"),
+                "time_12h": dt_obj.strftime("%I:%M %p %d/%m"),
+                "impact": impact,
+                "forecast": _fmt(item.get("forecast")),
+                "actual": _fmt(item.get("actual")),
+                "previous": _fmt(item.get("previous")),
+            })
+        if events:
+            events.sort(key=lambda x: x["date_dt"])
+            return events, None
+    except Exception:
+        pass
+
+    # 备用：Forex Factory JSON（不含 actual，仅保障排期可用）
+    url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+    try:
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
         r.raise_for_status()
         data = r.json()
         events = []
@@ -464,7 +533,6 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
     sent_count = 0
     last_err = None
 
-    # 如果有新闻刚刚到达发布时间 (0 min 节点)，先刷新一次数据以尽量拿到最新 Actual 数值
     need_refresh = False
     for e in events:
         imp = (e["impact"] or "low").lower()
@@ -472,7 +540,7 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
             continue
         diff_min = (e["date_dt"] - cur_dt).total_seconds() / 60.0
         key0 = f"{e['day_key']}|{e['title']}|{e['country']}|0"
-        if (-3.0 <= diff_min <= 0.5) and (key0 not in st.session_state["eco_sent_alerts"]):
+        if (-15.0 <= diff_min <= 0.8) and (key0 not in st.session_state["eco_sent_alerts"]):
             need_refresh = True
             break
 
@@ -491,9 +559,8 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
         flag = FLAG_MAP.get(e["country"], "🌐")
         imp_badge = {"high": "🔴 HIGH", "medium": "🟠 MEDIUM", "low": "🟢 LOW", "holiday": "🏝️ HOLIDAY"}.get(imp, imp.upper())
 
-        # 1) 发布前 30 / 15 / 5 分钟提醒
         for bucket in (30, 15, 5):
-            if (bucket - 4.0) <= diff_min <= (bucket + 1.0):
+            if (bucket - 4.0) <= diff_min <= (bucket + 1.5):
                 key = f"{e['day_key']}|{e['title']}|{e['country']}|{bucket}"
                 if key in st.session_state["eco_sent_alerts"]:
                     continue
@@ -514,27 +581,28 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
                 except Exception as ex:
                     last_err = str(ex)
 
-        # 2) 新闻发布当下 (0 min) 推送，附带最新 Actual 数值
-        if -3.0 <= diff_min <= 0.5:
+        if -15.0 <= diff_min <= 0.8:
             key0 = f"{e['day_key']}|{e['title']}|{e['country']}|0"
             if key0 not in st.session_state["eco_sent_alerts"]:
                 actual_val = e["actual"] if e["actual"] not in ("", None) else "-"
-                msg0 = (
-                    f"📢 **NEWS RELEASED NOW — Actual Result**\n"
-                    f"{imp_badge} | {flag} **{e['country']}** — **{e['title']}**\n"
-                    f"Time: `{e['time_12h']} MYT`\n"
-                    f"**Actual:** **`{actual_val}`** | Forecast: `{e['forecast']}` | Previous: `{e['previous']}`"
-                )
-                try:
-                    resp = requests.post(webhook_url, json={"content": msg0}, timeout=15)
-                    if resp.status_code in (200, 204):
-                        st.session_state["eco_sent_alerts"].add(key0)
-                        sent_count += 1
-                    else:
-                        last_err = f"HTTP {resp.status_code}: {resp.text[:120]}"
-                    time.sleep(0.3)
-                except Exception as ex:
-                    last_err = str(ex)
+                has_actual = actual_val not in ("", "-", None)
+                if has_actual or imp == "holiday" or diff_min < -12.0:
+                    msg0 = (
+                        f"📢 **NEWS RELEASED NOW — Actual Result**\n"
+                        f"{imp_badge} | {flag} **{e['country']}** — **{e['title']}**\n"
+                        f"Time: `{e['time_12h']} MYT`\n"
+                        f"**Actual:** **`{actual_val}`** | Forecast: `{e['forecast']}` | Previous: `{e['previous']}`"
+                    )
+                    try:
+                        resp = requests.post(webhook_url, json={"content": msg0}, timeout=15)
+                        if resp.status_code in (200, 204):
+                            st.session_state["eco_sent_alerts"].add(key0)
+                            sent_count += 1
+                        else:
+                            last_err = f"HTTP {resp.status_code}: {resp.text[:120]}"
+                        time.sleep(0.3)
+                    except Exception as ex:
+                        last_err = str(ex)
 
     return sent_count, last_err
 
@@ -557,20 +625,21 @@ def render_economic_calendar_page():
         st.session_state["eco_last_events"] = events
     elif st.session_state.get("eco_last_events"):
         events = st.session_state["eco_last_events"]
-        st.info("ℹ️ 数据源暂被限流 (429)，已自动显示上一次缓存的财经日历数据。")
+        st.info("ℹ️ 数据源暂被限流，已自动显示上一次缓存的财经日历数据。")
     elif err:
         st.warning(f"无法连接到财经日历数据源 ({err})，请稍后点击 Refresh Calendar 重试。")
         return
 
+    default_eco_wh = get_secret("DISCORD_ECO_WEBHOOK", "")
     eco_discord_on = False
     with st.expander("🔔 Send to Discord (30 / 15 / 5 min before & 0 min Actual)", expanded=True):
         dc1, dc2, dc3 = st.columns([2.2, 1.0, 0.9])
-        eco_webhook = dc1.text_input("Discord Webhook URL", value="", type="password", key="eco_discord_webhook")
+        eco_webhook = dc1.text_input("Discord Webhook URL", value=default_eco_wh, type="password", key="eco_discord_webhook")
         eco_discord_on = dc2.checkbox("🔔 Enable Auto Alerts", value=False, key="eco_discord_enable")
         test_btn = dc3.button("🧪 Test Discord", use_container_width=True, key="eco_test_discord")
 
         ic_d1, ic_d2, ic_d3, ic_d4 = st.columns(4)
-        d_hol = ic_d1.checkbox("🏝️ Holiday", value=False, key="eco_d_hol")
+        d_hol = ic_d1.checkbox("🏝️ Holiday", value=True, key="eco_d_hol")
         d_low = ic_d2.checkbox("🟢 Low", value=False, key="eco_d_low")
         d_med = ic_d3.checkbox("🟠 Medium", value=True, key="eco_d_med")
         d_high = ic_d4.checkbox("🔴 High", value=True, key="eco_d_high")
@@ -762,7 +831,7 @@ def render_economic_calendar_page():
 
         est_height = max(240, min(1400, 75 + len(filtered) * 66 + 120))
         components.html(list_style + hdr_html + rows_html + js_timer, height=est_height, scrolling=True)
-        st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· 倒计时已启用浏览器实时每秒更新 · Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release & 0 min Actual.")
+        st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· 倒计时已启用浏览器实时每秒更新 · Source: TradingView (fallback: Forex Factory) · Cached 3 min · Discord alerts fire at 30 / 15 / 5 min before release & 0 min Actual.")
 
     if eco_discord_on and st.session_state.get("eco_discord_webhook", "").strip():
         time.sleep(30)
@@ -1536,7 +1605,8 @@ def render_screener_block(screener_num: int, prefix: str, default_long: list, de
             st.session_state[f"{prefix}_version"] += 1
             st.rerun()
 
-        discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional Manual/Web Alert)", value="", type="password", key=f"{prefix}_webhook")
+        default_scr_wh = get_secret(f"DISCORD_SCREENER{screener_num}_WEBHOOK", "")
+        discord_webhook = st.text_input("🔔 Discord Webhook URL (Optional Manual/Web Alert)", value=default_scr_wh, type="password", key=f"{prefix}_webhook")
 
         target_list = FOREX_LIST[:]
         if custom_tickers.strip():
