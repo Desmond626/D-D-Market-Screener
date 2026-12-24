@@ -92,75 +92,6 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.screener-block-2) {
     color: #C9D1D9;
     padding-top: 8px;
 }
-.ff-sess-wrap {
-    border: 1px solid #9aa4b2;
-    border-radius: 4px;
-    overflow: hidden;
-    background: #f4f6f9;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    margin-bottom: 12px;
-}
-.ff-sess-header {
-    background: #35507d;
-    color: #ffffff;
-    font-weight: 700;
-    font-size: 18px;
-    padding: 8px 14px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-.ff-sess-axis {
-    background: #758ab0;
-    color: #ffffff;
-    display: flex;
-    justify-content: space-between;
-    padding: 4px 10px;
-    font-size: 13px;
-    font-weight: 600;
-}
-.ff-sess-body {
-    position: relative;
-    padding: 16px 0 18px 0;
-    min-height: 185px;
-    background: #f4f6f9;
-}
-.ff-sess-now {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 4px;
-    background: rgba(117, 212, 117, 0.85);
-    z-index: 2;
-}
-.ff-sess-row {
-    position: relative;
-    height: 32px;
-    margin: 7px 0;
-    z-index: 3;
-}
-.ff-sess-bar {
-    position: absolute;
-    top: 0;
-    height: 30px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 14px;
-    border-radius: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-}
-.ff-bar-open {
-    background: #77d477;
-    color: #ffffff;
-    border: 1px solid #63bd63;
-}
-.ff-bar-closed {
-    background: #cfd6e3;
-    color: #111827;
-    border: 1px solid #a7b4c9;
-}
 </style>
 """,
     unsafe_allow_html=True,
@@ -291,54 +222,201 @@ def to_myt_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-# ================= Live Market Session（经典横向时间轴样式）=================
+# ================= Live Market Session（深色 Render 风格 + 实时自动更新 + 时间在线上方）=================
 def render_live_sessions(cur_dt: datetime):
-    origin_h = 6.0
-    now_h = cur_dt.hour + cur_dt.minute / 60.0 + cur_dt.second / 3600.0
-    rel_now = (now_h - origin_h) % 24.0
-    now_pct = (rel_now / 24.0) * 100.0
-
-    sessions = [
-        {"name": "Sydney", "tz": "Australia/Sydney", "start": 6.0, "end": 15.0},
-        {"name": "Tokyo", "tz": "Asia/Tokyo", "start": 8.0, "end": 17.0},
-        {"name": "London", "tz": "Europe/London", "start": 16.0, "end": 25.0},
-        {"name": "New York", "tz": "America/New_York", "start": 21.0, "end": 30.0},
+    axis_labels = [
+        "1am", "2am", "3am", "4am", "5am", "6am", "7am", "8am", "9am", "10am", "11am", "12pm",
+        "1pm", "2pm", "3pm", "4pm", "5pm", "6pm", "7pm", "8pm", "9pm", "10pm", "11pm", "12am"
     ]
-
-    axis_labels = ["7am", "9am", "11am", "1pm", "3pm", "5pm", "7pm", "9pm", "11pm", "1am", "3am", "5am"]
     axis_html = "".join([f"<span>{lbl}</span>" for lbl in axis_labels])
 
+    sessions_meta = [
+        {"id": "sydney", "name": "Sydney", "tz": "Australia/Sydney", "start": 5.0, "end": 14.0},
+        {"id": "tokyo", "name": "Tokyo", "tz": "Asia/Tokyo", "start": 8.0, "end": 17.0},
+        {"id": "london", "name": "London", "tz": "Europe/London", "start": 16.0, "end": 25.0},
+        {"id": "newyork", "name": "New York", "tz": "America/New_York", "start": 21.0, "end": 30.0},
+    ]
+
+    now_h = cur_dt.hour + cur_dt.minute / 60.0 + cur_dt.second / 3600.0
+    now_pct = max(0.0, min(100.0, (now_h / 24.0) * 100.0))
+
     rows_html = ""
-    for s in sessions:
+    for s in sessions_meta:
         st_h, en_h = s["start"], s["end"]
         local_t = cur_dt.astimezone(ZoneInfo(s["tz"])).strftime("%-I:%M%p local").lower()
         is_open = (st_h <= now_h < en_h) or (en_h > 24 and now_h < (en_h - 24))
-        bar_cls = "ff-sess-bar ff-bar-open" if is_open else "ff-sess-bar ff-bar-closed"
-
-        rel_start = (st_h - origin_h) % 24.0
-        dur = en_h - st_h
-        left_p = (rel_start / 24.0) * 100.0
-        width_p = (dur / 24.0) * 100.0
-        if left_p + width_p > 100.0:
-            width_p = 100.0 - left_p
-
+        bar_cls = "sess-bar sess-open" if is_open else "sess-bar sess-closed"
+        left_p = (st_h / 24.0) * 100.0
+        width_p = (min(en_h, 24.0) - st_h) / 24.0 * 100.0
         rows_html += (
-            f"<div class='ff-sess-row'>"
-            f"<div class='{bar_cls}' style='left:{left_p:.2f}%;width:{width_p:.2f}%;'>"
-            f"<b>{s['name']}</b>&nbsp;&nbsp;{local_t}"
+            f"<div class='sess-row'>"
+            f"<div id='bar-{s['id']}' class='{bar_cls}' style='left:{left_p:.2f}%;width:{width_p:.2f}%;'>"
+            f"<b>{s['name']}</b>&nbsp;&nbsp;<span id='time-{s['id']}'>{local_t}</span>"
             f"</div></div>"
         )
 
-    html = (
-        f"<div class='ff-sess-wrap'>"
-        f"<div class='ff-sess-header'><span>Sessions</span><span style='font-size:13px;font-weight:500;'>{cur_dt.strftime('%I:%M:%S %p')} MYT</span></div>"
-        f"<div class='ff-sess-axis'>{axis_html}</div>"
-        f"<div class='ff-sess-body'>"
-        f"<div class='ff-sess-now' style='left:{now_pct:.2f}%;'></div>"
-        f"{rows_html}"
-        f"</div></div>"
-    )
-    st.markdown(html, unsafe_allow_html=True)
+    sessions_json = json.dumps(sessions_meta)
+    html = f"""
+    <style>
+      body {{ margin:0; padding:0; background:transparent; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
+      .sess-wrap {{
+        border: 1px solid #2b354a;
+        border-radius: 10px;
+        overflow: hidden;
+        background: #0f141e;
+      }}
+      .sess-header {{
+        background: #17233a;
+        color: #f0f4f8;
+        font-weight: 700;
+        font-size: 16px;
+        padding: 12px 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid #24324d;
+      }}
+      .sess-axis {{
+        background: #1c2841;
+        color: #d1d9e6;
+        display: grid;
+        grid-template-columns: repeat(24, 1fr);
+        text-align: center;
+        padding: 8px 0;
+        font-size: 11.5px;
+        font-weight: 600;
+        border-bottom: 1px solid #283552;
+      }}
+      .sess-body {{
+        position: relative;
+        padding: 36px 0 20px 0;
+        background: #0e121b;
+      }}
+      .sess-now-line {{
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2.5px;
+        background: #00c853;
+        z-index: 4;
+        transform: translateX(-50%);
+        box-shadow: 0 0 8px rgba(0, 200, 83, 0.55);
+      }}
+      .sess-now-label {{
+        position: absolute;
+        top: 6px;
+        transform: translateX(-50%);
+        background: #00897b;
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 999px;
+        white-space: nowrap;
+        z-index: 6;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }}
+      .sess-row {{
+        position: relative;
+        height: 36px;
+        margin: 10px 0;
+        z-index: 3;
+      }}
+      .sess-bar {{
+        position: absolute;
+        top: 0;
+        height: 34px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        border-radius: 6px;
+        white-space: nowrap;
+        overflow: hidden;
+        font-weight: 600;
+      }}
+      .sess-open {{
+        background: #00897b;
+        color: #ffffff;
+        border: 1px solid #00a896;
+      }}
+      .sess-closed {{
+        background: #242d3d;
+        color: #e2e8f0;
+        border: 1px solid #38445c;
+      }}
+    </style>
+    <div class="sess-wrap">
+      <div class="sess-header">
+        <span>Sessions (12H · 1am–12am)</span>
+        <span id="hdr-myt-time" style="font-size:12.5px;color:#94a3b8;font-weight:600;">{cur_dt.strftime('%I:%M:%S %p')} MYT</span>
+      </div>
+      <div class="sess-axis">{axis_html}</div>
+      <div class="sess-body">
+        <div id="sess-now-label" class="sess-now-label" style="left:{now_pct:.2f}%;">{cur_dt.strftime('%I:%M:%S %p')} MYT</div>
+        <div id="sess-now-line" class="sess-now-line" style="left:{now_pct:.2f}%;"></div>
+        {rows_html}
+      </div>
+    </div>
+    <script>
+      const SESSIONS = {sessions_json};
+      function fmtLocalTime(date, tz) {{
+        const s = new Intl.DateTimeFormat('en-US', {{
+          timeZone: tz,
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true
+        }}).format(date);
+        return s.replace(' ', '').toLowerCase() + ' local';
+      }}
+      function updateSessions() {{
+        const now = new Date();
+        const mytParts = new Intl.DateTimeFormat('en-US', {{
+          timeZone: 'Asia/Kuala_Lumpur',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        }}).formatToParts(now);
+        const hh = parseInt(mytParts.find(p => p.type === 'hour').value, 10) % 24;
+        const mm = parseInt(mytParts.find(p => p.type === 'minute').value, 10);
+        const ss = parseInt(mytParts.find(p => p.type === 'second').value, 10);
+        const mytStr = new Intl.DateTimeFormat('en-US', {{
+          timeZone: 'Asia/Kuala_Lumpur',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true
+        }}).format(now) + ' MYT';
+
+        const nowH = hh + mm / 60 + ss / 3600;
+        const pct = Math.max(2, Math.min(98, (nowH / 24) * 100));
+        const line = document.getElementById('sess-now-line');
+        const lbl = document.getElementById('sess-now-label');
+        const hdr = document.getElementById('hdr-myt-time');
+        if (line) line.style.left = pct.toFixed(3) + '%';
+        if (lbl) {{
+          lbl.style.left = pct.toFixed(3) + '%';
+          lbl.textContent = mytStr;
+        }}
+        if (hdr) hdr.textContent = mytStr;
+
+        SESSIONS.forEach(s => {{
+          const tEl = document.getElementById('time-' + s.id);
+          const bEl = document.getElementById('bar-' + s.id);
+          if (tEl) tEl.textContent = fmtLocalTime(now, s.tz);
+          if (bEl) {{
+            const isOpen = (s.start <= nowH && nowH < s.end) || (s.end > 24 && nowH < (s.end - 24));
+            bEl.className = 'sess-bar ' + (isOpen ? 'sess-open' : 'sess-closed');
+          }}
+        }});
+      }}
+      updateSessions();
+      setInterval(updateSessions, 1000);
+    </script>
+    """
+    components.html(html, height=320, scrolling=False)
 
 
 # ================= Economic Calendar 模块 =================
@@ -474,18 +552,39 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
     sent_count = 0
     last_err = None
 
+    # 如果有新闻刚刚到达发布时间 (0 min 节点)，先刷新一次数据以尽量拿到最新 Actual 数值
+    need_refresh = False
     for e in events:
         imp = (e["impact"] or "low").lower()
         if imp not in allowed_impacts:
             continue
         diff_min = (e["date_dt"] - cur_dt).total_seconds() / 60.0
+        key0 = f"{e['day_key']}|{e['title']}|{e['country']}|0"
+        if (-3.0 <= diff_min <= 0.5) and (key0 not in st.session_state["eco_sent_alerts"]):
+            need_refresh = True
+            break
+
+    if need_refresh:
+        fetch_economic_calendar.clear()
+        fresh_events, _ = fetch_economic_calendar()
+        if fresh_events:
+            events = fresh_events
+            st.session_state["eco_last_events"] = fresh_events
+
+    for e in events:
+        imp = (e["impact"] or "low").lower()
+        if imp not in allowed_impacts:
+            continue
+        diff_min = (e["date_dt"] - cur_dt).total_seconds() / 60.0
+        flag = FLAG_MAP.get(e["country"], "🌐")
+        imp_badge = {"high": "🔴 HIGH", "medium": "🟠 MEDIUM", "low": "🟢 LOW", "holiday": "🏝️ HOLIDAY"}.get(imp, imp.upper())
+
+        # 1) 发布前 30 / 15 / 5 分钟提醒
         for bucket in (30, 15, 5):
             if (bucket - 4.0) <= diff_min <= (bucket + 1.0):
                 key = f"{e['day_key']}|{e['title']}|{e['country']}|{bucket}"
                 if key in st.session_state["eco_sent_alerts"]:
                     continue
-                flag = FLAG_MAP.get(e["country"], "🌐")
-                imp_badge = {"high": "🔴 HIGH", "medium": "🟠 MEDIUM", "low": "🟢 LOW", "holiday": "🏝️ HOLIDAY"}.get(imp, imp.upper())
                 msg = (
                     f"⏰ **News Alert — In ~{int(round(diff_min))} Minutes**\n"
                     f"{imp_badge} | {flag} **{e['country']}** — **{e['title']}**\n"
@@ -502,6 +601,29 @@ def check_and_send_eco_discord(events: list, cur_dt: datetime, webhook_url: str,
                     time.sleep(0.3)
                 except Exception as ex:
                     last_err = str(ex)
+
+        # 2) 新闻发布当下 (0 min) 推送，附带最新 Actual 数值
+        if -3.0 <= diff_min <= 0.5:
+            key0 = f"{e['day_key']}|{e['title']}|{e['country']}|0"
+            if key0 not in st.session_state["eco_sent_alerts"]:
+                actual_val = e["actual"] if e["actual"] not in ("", None) else "-"
+                msg0 = (
+                    f"📢 **NEWS RELEASED NOW — Actual Result**\n"
+                    f"{imp_badge} | {flag} **{e['country']}** — **{e['title']}**\n"
+                    f"Time: `{e['time_12h']} MYT`\n"
+                    f"**Actual:** **`{actual_val}`** | Forecast: `{e['forecast']}` | Previous: `{e['previous']}`"
+                )
+                try:
+                    resp = requests.post(webhook_url, json={"content": msg0}, timeout=15)
+                    if resp.status_code in (200, 204):
+                        st.session_state["eco_sent_alerts"].add(key0)
+                        sent_count += 1
+                    else:
+                        last_err = f"HTTP {resp.status_code}: {resp.text[:120]}"
+                    time.sleep(0.3)
+                except Exception as ex:
+                    last_err = str(ex)
+
     return sent_count, last_err
 
 
@@ -529,7 +651,7 @@ def render_economic_calendar_page():
         return
 
     eco_discord_on = False
-    with st.expander("🔔 Send to Discord (30 / 15 / 5 min before news)", expanded=True):
+    with st.expander("🔔 Send to Discord (30 / 15 / 5 min before & 0 min Actual)", expanded=True):
         dc1, dc2, dc3 = st.columns([2.2, 1.0, 0.9])
         eco_webhook = dc1.text_input("Discord Webhook URL", value="", type="password", key="eco_discord_webhook")
         eco_discord_on = dc2.checkbox("🔔 Enable Auto Alerts", value=False, key="eco_discord_enable")
@@ -573,7 +695,7 @@ def render_economic_calendar_page():
                 st.error(f"Discord 推送报错：{send_err}")
             elif sent_n > 0:
                 st.success(f"✅ 刚刚已推送 {sent_n} 条新闻提醒到 Discord！")
-            st.caption(f"🟢 后台自动监控中（每 30 秒检查一次）· 上次检查：`{cur_dt.strftime('%H:%M:%S MYT')}` · 已发送提醒数：`{len(st.session_state.get('eco_sent_alerts', set()))}`")
+            st.caption(f"🟢 后台自动监控中（30 / 15 / 5 分钟前 + 发布当下 Actual）· 每 30 秒检查一次 · 上次检查：`{cur_dt.strftime('%H:%M:%S MYT')}` · 已发送提醒数：`{len(st.session_state.get('eco_sent_alerts', set()))}`")
 
     today_key = cur_dt.strftime("%Y-%m-%d")
     monday = cur_dt - timedelta(days=cur_dt.weekday())
@@ -728,7 +850,7 @@ def render_economic_calendar_page():
 
         est_height = max(240, min(1400, 75 + len(filtered) * 66 + 120))
         components.html(list_style + hdr_html + rows_html + js_timer, height=est_height, scrolling=True)
-        st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· 倒计时已启用浏览器实时每秒更新 · Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release.")
+        st.caption("点击任意新闻行可展开/收起指标说明（FXStreet 风格）· 倒计时已启用浏览器实时每秒更新 · Source: Forex Factory · Cached 10 min · Discord alerts fire at 30 / 15 / 5 min before release & 0 min Actual.")
 
     if eco_discord_on and st.session_state.get("eco_discord_webhook", "").strip():
         time.sleep(30)
