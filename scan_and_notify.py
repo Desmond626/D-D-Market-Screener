@@ -2,7 +2,7 @@ import io
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -435,8 +435,68 @@ def push_discord_matches(webhook_url, screener_num, side_label, items, mode_labe
             time.sleep(0.6)
 
 
-# ================= 财经新闻推送（30 / 15 / 5 / 0 min Actual） =================
+# ================= 财经新闻推送（TradingView 实时 Actual + Forex Factory 备用） =================
 def fetch_economic_events():
+    cur_utc = datetime.now(ZoneInfo("UTC"))
+    start_dt = (cur_utc - timedelta(days=cur_utc.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    end_dt = start_dt + timedelta(days=7)
+
+    tv_url = "https://economic-calendar.tradingview.com/events"
+    params = {
+        "from": start_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "to": end_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "countries": "US,EU,GB,JP,AU,NZ,CA,CH,CN",
+    }
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Origin": "https://www.tradingview.com",
+        "Referer": "https://www.tradingview.com/",
+    }
+
+    try:
+        r = requests.get(tv_url, params=params, headers=headers, timeout=15)
+        r.raise_for_status()
+        raw_list = r.json().get("result", [])
+        events = []
+        imp_map = {-1: "low", 0: "medium", 1: "high"}
+        for item in raw_list:
+            date_str = item.get("date", "")
+            try:
+                dt_obj = datetime.fromisoformat(date_str.replace("Z", "+00:00")).astimezone(MYT_TZ)
+            except Exception:
+                continue
+
+            unit = item.get("unit") or ""
+
+            def _fmt(v):
+                if v is None or v == "":
+                    return "-"
+                return f"{v}{unit}" if unit and not str(v).endswith(unit) else str(v)
+
+            raw_imp = item.get("importance", -1)
+            impact = imp_map.get(raw_imp, "low")
+            title = item.get("title", "")
+            if "holiday" in title.lower():
+                impact = "holiday"
+
+            events.append({
+                "title": title,
+                "country": item.get("currency") or item.get("country") or "ALL",
+                "date_dt": dt_obj,
+                "day_key": dt_obj.strftime("%Y-%m-%d"),
+                "time_12h": dt_obj.strftime("%I:%M %p %d/%m"),
+                "impact": impact,
+                "forecast": _fmt(item.get("forecast")),
+                "actual": _fmt(item.get("actual")),
+                "previous": _fmt(item.get("previous")),
+            })
+        if events:
+            events.sort(key=lambda x: x["date_dt"])
+            return events
+    except Exception as e:
+        print(f"[ECO] TradingView fetch failed, fallback to Forex Factory: {e}")
+
+    # 备用：Forex Factory JSON（仅排期/Forecast/Previous）
     url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
     r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
     r.raise_for_status()
@@ -457,6 +517,7 @@ def fetch_economic_events():
             "actual": item.get("actual") or "-",
             "previous": item.get("previous") or "-",
         })
+    events.sort(key=lambda x: x["date_dt"])
     return events
 
 
@@ -493,19 +554,22 @@ def run_eco_alerts(state, cur_dt):
                     sent_set.add(key)
                     time.sleep(0.4)
 
-        # 发布当下 0 分钟（带 Actual）
-        if -4.0 <= diff_min <= 0.8:
+        # 发布当下 0 分钟（带 Actual；若数据延迟尚未出炉，最多等待至发布后 15 分钟）
+        if -15.0 <= diff_min <= 0.8:
             key0 = f"{e['day_key']}|{e['title']}|{e['country']}|0"
             if key0 not in sent_set:
-                msg0 = (
-                    f"📢 **NEWS RELEASED NOW — Actual Result**\n"
-                    f"{badge} | {flag} **{e['country']}** — **{e['title']}**\n"
-                    f"Time: `{e['time_12h']} MYT`\n"
-                    f"**Actual:** **`{e['actual']}`** | Forecast: `{e['forecast']}` | Previous: `{e['previous']}`"
-                )
-                requests.post(ECO_WEBHOOK, json={"content": msg0}, timeout=15)
-                sent_set.add(key0)
-                time.sleep(0.4)
+                has_actual = e["actual"] not in ("", "-", None)
+                # 假日/讲话通常无 actual，直接发送；普通数据若暂无 actual 且未超过 12 分钟，先等下一轮
+                if has_actual or e["impact"] == "holiday" or diff_min < -12.0:
+                    msg0 = (
+                        f"📢 **NEWS RELEASED NOW — Actual Result**\n"
+                        f"{badge} | {flag} **{e['country']}** — **{e['title']}**\n"
+                        f"Time: `{e['time_12h']} MYT`\n"
+                        f"**Actual:** **`{e['actual']}`** | Forecast: `{e['forecast']}` | Previous: `{e['previous']}`"
+                    )
+                    requests.post(ECO_WEBHOOK, json={"content": msg0}, timeout=15)
+                    sent_set.add(key0)
+                    time.sleep(0.4)
 
     state["eco_sent"] = list(sent_set)
 
