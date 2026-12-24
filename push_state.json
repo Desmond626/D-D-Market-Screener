@@ -1,14 +1,10 @@
 {
   "s1_sent_long": [
-    "AUDCAD=X",
     "AUDCHF=X",
     "AUDJPY=X",
     "AUDNZD=X",
-    "AUDUSD=X",
     "CADJPY=X",
     "NZDCHF=X",
-    "NZDJPY=X",
-    "NZDUSD=X",
     "USDJPY=X"
   ],
   "s1_sent_short": [
