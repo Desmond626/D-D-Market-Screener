@@ -14,7 +14,6 @@
   ],
   "s1_sent_short": [
     "EURAUD=X",
-    "EURCAD=X",
     "EURCHF=X",
     "EURGBP=X",
     "EURNZD=X",
@@ -24,10 +23,11 @@
     "USDCAD=X",
     "USDCHF=X"
   ],
-  "s1_last_30m_slot": "2026-12-24 13:30",
+  "s1_last_30m_slot": "2026-12-24 14:00",
   "s2_sent_long": [
     "AUDCAD=X",
     "AUDCHF=X",
+    "AUDJPY=X",
     "AUDNZD=X",
     "AUDUSD=X",
     "CADJPY=X",
@@ -50,9 +50,9 @@
     "USDCAD=X",
     "USDCHF=X"
   ],
-  "s2_last_30m_slot": "2026-12-24 13:30",
+  "s2_last_30m_slot": "2026-12-24 14:00",
   "eco_sent": [
-    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0",
-    "2026-12-24|BOJ Gov Ueda Speaks|JPY|5"
+    "2026-12-24|BOJ Gov Ueda Speaks|JPY|5",
+    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0"
   ]
 }
