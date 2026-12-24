@@ -1,6 +1,5 @@
 {
   "s1_sent_long": [
-    "AUDCAD=X",
     "AUDJPY=X",
     "AUDUSD=X",
     "CADJPY=X",
@@ -45,9 +44,9 @@
   ],
   "s2_last_30m_slot": "2026-12-24 21:30",
   "eco_sent": [
+    "2026-12-24|German Bank Holiday|EUR|30",
     "2026-12-24|BOJ Gov Ueda Speaks|JPY|5",
     "2026-12-24|BOJ Gov Ueda Speaks|JPY|0",
-    "2026-12-24|German Bank Holiday|EUR|30",
     "2026-12-24|German Bank Holiday|EUR|15"
   ]
 }
