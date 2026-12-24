@@ -4,9 +4,7 @@
     "AUDCHF=X",
     "AUDJPY=X",
     "AUDNZD=X",
-    "AUDUSD=X",
     "CADJPY=X",
-    "NZDCAD=X",
     "NZDCHF=X",
     "NZDJPY=X",
     "USDJPY=X"
@@ -19,10 +17,8 @@
     "EURNZD=X",
     "EURUSD=X",
     "GBPAUD=X",
-    "GBPCHF=X",
     "GBPNZD=X",
-    "USDCAD=X",
-    "USDCHF=X"
+    "USDCAD=X"
   ],
   "s1_last_30m_slot": "2026-12-24 17:30",
   "s2_sent_long": [
@@ -31,6 +27,7 @@
     "AUDJPY=X",
     "AUDNZD=X",
     "AUDUSD=X",
+    "CADCHF=X",
     "CADJPY=X",
     "CHFJPY=X",
     "NZDCAD=X",
@@ -54,9 +51,9 @@
   ],
   "s2_last_30m_slot": "2026-12-24 17:30",
   "eco_sent": [
-    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0",
     "2026-12-24|German Bank Holiday|EUR|30",
+    "2026-12-24|German Bank Holiday|EUR|15",
     "2026-12-24|BOJ Gov Ueda Speaks|JPY|5",
-    "2026-12-24|German Bank Holiday|EUR|15"
+    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0"
   ]
 }
