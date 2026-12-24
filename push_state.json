@@ -3,10 +3,12 @@
     "AUDCAD=X",
     "AUDCHF=X",
     "AUDJPY=X",
+    "AUDUSD=X",
     "CADJPY=X",
     "NZDCAD=X",
     "NZDCHF=X",
     "NZDJPY=X",
+    "NZDUSD=X",
     "USDJPY=X"
   ],
   "s1_sent_short": [
@@ -36,7 +38,6 @@
   ],
   "s2_sent_short": [
     "EURAUD=X",
-    "EURCHF=X",
     "EURGBP=X",
     "EURNZD=X",
     "GBPAUD=X",
