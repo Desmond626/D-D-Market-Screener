@@ -3,7 +3,6 @@
     "AUDCAD=X",
     "AUDCHF=X",
     "AUDJPY=X",
-    "AUDNZD=X",
     "AUDUSD=X",
     "CADJPY=X",
     "CHFJPY=X",
@@ -29,7 +28,6 @@
   "s2_sent_long": [
     "AUDCAD=X",
     "AUDCHF=X",
-    "AUDJPY=X",
     "AUDNZD=X",
     "AUDUSD=X",
     "CADJPY=X",
