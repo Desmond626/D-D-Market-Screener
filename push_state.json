@@ -1,20 +1,22 @@
 {
   "s1_sent_long": [
+    "AUDCAD=X",
     "AUDUSD=X",
-    "CHFJPY=X",
     "NZDCAD=X",
     "NZDJPY=X",
     "NZDUSD=X"
   ],
   "s1_sent_short": [
+    "CADCHF=X",
     "EURCHF=X",
     "EURGBP=X",
     "EURNZD=X",
     "GBPCHF=X",
+    "GBPNZD=X",
     "USDCAD=X",
     "USDCHF=X"
   ],
-  "s1_last_30m_slot": "2026-12-25 00:30",
+  "s1_last_30m_slot": "2026-12-25 01:00",
   "s2_sent_long": [
     "AUDCAD=X",
     "AUDJPY=X",
@@ -26,31 +28,31 @@
     "NZDUSD=X"
   ],
   "s2_sent_short": [
-    "EURAUD=X",
     "EURCHF=X",
     "EURGBP=X",
     "EURNZD=X",
     "GBPCHF=X",
+    "GBPNZD=X",
     "USDCAD=X",
     "USDCHF=X"
   ],
-  "s2_last_30m_slot": "2026-12-25 00:30",
+  "s2_last_30m_slot": "2026-12-25 01:00",
   "eco_sent": [
-    "2026-12-24|German Bank Holiday|EUR|30",
-    "2026-12-24|4-Week Bill Auction Bid-to-Cover|USD|5",
-    "2026-12-25|Budget Balance Year-to-Date|CAD|15",
-    "2026-12-25|Budget Balance Year-to-Date|CAD|5",
-    "2026-12-24|4-Week Bill Auction Total Accepted|USD|30",
-    "2026-12-24|4-Week Bill Auction Total Accepted|USD|15",
-    "2026-12-24|4-Week Bill Auction Allotted at High|USD|30",
-    "2026-12-24|4-Week Bill Auction Allotted at High|USD|5",
-    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0",
-    "2026-12-24|4-Week Bill Auction Bid-to-Cover|USD|15",
-    "2026-12-24|4-Week Bill Auction Allotted at High|USD|15",
-    "2026-12-24|German Bank Holiday|EUR|15",
     "2026-12-25|Budget Balance Year-to-Date|CAD|30",
     "2026-12-24|4-Week Bill Auction Bid-to-Cover|USD|30",
+    "2026-12-24|4-Week Bill Auction Total Accepted|USD|30",
+    "2026-12-25|Budget Balance Year-to-Date|CAD|15",
     "2026-12-24|4-Week Bill Auction Total Accepted|USD|5",
-    "2026-12-24|BOJ Gov Ueda Speaks|JPY|5"
+    "2026-12-24|4-Week Bill Auction Allotted at High|USD|15",
+    "2026-12-24|German Bank Holiday|EUR|15",
+    "2026-12-24|4-Week Bill Auction Allotted at High|USD|30",
+    "2026-12-24|4-Week Bill Auction Bid-to-Cover|USD|5",
+    "2026-12-25|Budget Balance Year-to-Date|CAD|5",
+    "2026-12-24|4-Week Bill Auction Total Accepted|USD|15",
+    "2026-12-24|BOJ Gov Ueda Speaks|JPY|5",
+    "2026-12-24|German Bank Holiday|EUR|30",
+    "2026-12-24|BOJ Gov Ueda Speaks|JPY|0",
+    "2026-12-24|4-Week Bill Auction Bid-to-Cover|USD|15",
+    "2026-12-24|4-Week Bill Auction Allotted at High|USD|5"
   ]
 }
